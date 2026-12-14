@@ -102,6 +102,20 @@ test("set keeps what it is not given; done and remove", () => {
   assert.equal(fs.readdirSync(first.dir).length, 0, "no temporary file left behind");
 });
 
+test("--parent makes a task a line of another one's card", () => {
+  const first = agentProgress(["set", "tests-1", "--parent", "tests", "--title", "runner 1", "--done", "3", "--total", "12"]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(again(first.dir, ["set", "tests-2", "--parent", "tests", "--title", "runner 2", "--done", "9", "--total", "12"]).status, 0);
+  const tasks = ["tests-1", "tests-2"].map((id) => progress.parseTask(id, fs.readFileSync(path.join(first.dir, `${id}.json`), "utf8"), Date.now()));
+  const [card] = progress.nest(tasks, Date.now());
+  assert.equal(card.id, "tests");
+  assert.deepEqual(card.parts.map((x) => x.title), ["runner 1", "runner 2"]);
+  assert.equal(progress.percentOf(card), 50);
+  const bad = again(first.dir, ["set", "tests-3", "--parent", "../x"]);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--parent/);
+});
+
 test("a bad call says what is wrong and changes nothing", () => {
   const r = agentProgress(["set", "../outside", "--done", "1"]);
   assert.equal(r.status, 2);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- **The bell**: at the top of the panel, next to Clear Finished Tasks, it keeps the tasks that ended since the window opened, latest first (done, failed or ended, their count or last word, Open log). It gets a dot and the panel's tab a number while some wait to be read. VS Code's pop-ups in the corner are off by default: `agentProgress.notify` brings them back.
+- **Work in parts**: tests spread over four runners, a job shared by several processes, an agent's subagents: one card, one line per part with its own bar and count, or what it is doing; the card adds the counts up. Any script or agent can do it: list the parts (`parts` in the task's file), or give each process its own file with the same `parent` (`agent-progress set ... --parent <id>`, `run --parent` too). A parent with no file of its own gets a card made from its lines.
+- **Subagents**: when an agent hands work to subagents, each one is a line of one card per session, `3 agents`, with the long command it runs and how long it has run. The card counts how many are over and gives no time left. Claude Code tells its hooks about its subagents (its Agent tool); already connected? **Update Claude Code's hooks** in the empty panel, or **Update** on the Connections page, shown side by side first.
+- Fixed: when a subagent stopped, every command still running in the session turned **ended**, the other subagents' too (and their notification went off). Now a subagent's end ends only what it ran, and its background commands end with it. Background commands are matched by the id the agent gives them.
+- The agent instructions mention `--parent` for work split across processes or agents.
+- The demo's tests run on four runners.
+
 ## 0.3.1
 
 - **Show demo tasks**: a link in the extension's settings (and **Agent Progress: Show or Hide Demo Tasks** in the Command Palette) puts four made-up tasks in the panel and the status bar for a minute, one for each thing they show: a count with the time left, a percentage with the task's own estimate, a stalled task, and tests that end with their notification. They live in memory only, never in the progress folder; Remove works on them as on real tasks, and a second click hides them all. Setting `agentProgress.demoSeconds` for how long they stay.

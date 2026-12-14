@@ -195,3 +195,121 @@ test("an ended task: over, without saying how it went", () => {
   const done = p.parseTask("b", JSON.stringify({ state: "done", updated: minutesAgo(1) }), NOW);
   assert.equal(p.summaryText([ended, done], NOW, 10), "1 done · 1 ended");
 });
+
+// Parts: work split across runners or subagents, one line each inside one card.
+const task = (id, fields) => p.parseTask(id, JSON.stringify(fields), NOW);
+
+test("a task lists its own parts: their counts add up to its progress", () => {
+  const tests = task("tests", {
+    title: "Screen tests",
+    started: minutesAgo(4),
+    parts: [
+      { label: "runner 1", done: 12, total: 12, state: "done" },
+      { label: "runner 2", done: 6, total: 12, detail: "editor.test.js" },
+      { title: "runner 3", done: 3, total: 12 },
+      { done: 9, total: 12 },
+      "not a part",
+    ],
+  });
+  assert.deepEqual(tests.parts.map((x) => x.title), ["runner 1", "runner 2", "runner 3", "Part 4"]);
+  assert.equal(Math.round(p.percentOf(tests)), 63, "30 of 48 tests");
+  assert.notEqual(p.remainingSeconds(tests, NOW), null, "a time left from the parts' pace");
+  const v = p.view(tests, NOW, 10);
+  assert.deepEqual(v.parts.map((x) => [x.title, x.kind, x.percent, x.right]), [
+    ["runner 1", "done", 100, "12 / 12"],
+    ["runner 2", "running", 50, "6 / 12"],
+    ["runner 3", "running", 25, "3 / 12"],
+    ["Part 4", "running", 75, "9 / 12"],
+  ]);
+  assert.match(v.parts[1].hint, /editor\.test\.js/);
+  assert.equal(v.count, "30 / 48", "no count of its own: the parts' counts added up");
+  assert.equal(p.view(task("t", { parts: [{ done: 2, total: 4, unit: "tests" }] }), NOW, 10).count, "2 / 4 tests", "with the parts' unit");
+  assert.equal(p.view(task("t", { done: 1, total: 3, parts: [{ done: 2, total: 4, unit: "tests" }] }), NOW, 10).count, "1 / 3", "its own count, its own unit");
+  assert.equal(p.percentOf(task("x", { parts: [{ done: 1, total: 2 }, { detail: "no count" }] })), null, "one part without progress: unknown");
+  assert.equal(p.percentOf(task("x", { percent: 10, parts: [{ done: 2, total: 2 }] })), 10, "the task's own progress wins");
+});
+
+test("tasks with a parent become the lines of its card, and its card shows them all", () => {
+  const parent = task("screens", { title: "Screen tests", started: minutesAgo(10), updated: minutesAgo(9) });
+  const runners = [1, 2].map((n) => task(`screens-${n}`, { parent: "screens", title: `runner ${n}`, done: n * 4, total: 8, started: minutesAgo(9), updated: minutesAgo(0.1) }));
+  const cards = p.nest([runners[1], parent, runners[0]], NOW);
+  assert.equal(cards.length, 1);
+  const [card] = cards;
+  assert.equal(card.title, "Screen tests");
+  assert.deepEqual(card.parts.map((x) => x.title), ["runner 1", "runner 2"]);
+  assert.deepEqual(card.files.sort(), ["screens", "screens-1", "screens-2"]);
+  assert.equal(p.percentOf(card), 75);
+  assert.equal(p.isStale(card, NOW, 5), false, "its lines move: not stuck though its own file is 9 min old");
+  assert.equal(parent.parts.length, 0, "the tasks given are left as they are");
+  assert.equal(task("self", { parent: "self" }).parent, "", "its own parent: none");
+  assert.equal(task("x", { parent: "../up" }).parent, "", "only an id");
+});
+
+test("a parent without a file: a card made from its lines, running while one runs", () => {
+  const lines = (states) =>
+    states.map((state, i) => task(`w${i}`, { parent: "work", parent_title: "Export", title: `worker ${i}`, state, started: minutesAgo(5), updated: minutesAgo(1) }));
+  const [running] = p.nest(lines(["done", "running"]), NOW);
+  assert.equal(running.id, "work");
+  assert.equal(running.title, "Export");
+  assert.equal(running.state, "running");
+  assert.equal(p.nest(lines(["done", "failed"]), NOW)[0].state, "failed");
+  assert.equal(p.nest(lines(["done", "ended"]), NOW)[0].state, "done");
+  assert.equal(p.nest(lines(["ended", "ended"]), NOW)[0].state, "ended");
+  assert.equal(p.nest([task("w", { parent: "work" })], NOW)[0].title, "work", "no title: its id");
+});
+
+test("a session's subagents: one card, \"3 agents\", the command each one runs as its line's note", () => {
+  const agent = (id, fields) => task(id, { kind: "agent", parent: "claude-agents-s1", source: "Claude Code", heartbeat: false, auto: true, started: minutesAgo(6), ...fields });
+  const tasks = [
+    agent("claude-a", { title: "Explore the hooks", state: "done", updated: minutesAgo(5) }),
+    agent("claude-b", { title: "Run the tests", updated: minutesAgo(6) }),
+    agent("claude-c", { title: "Measure the start", updated: minutesAgo(6) }),
+    task("claude-cmd", { parent: "claude-b", title: "npm test", started: minutesAgo(2), heartbeat: false, auto: true }),
+    task("claude-old", { parent: "claude-b", title: "npm ci", state: "done", started: minutesAgo(5), updated: minutesAgo(4) }),
+  ];
+  const [card] = p.nest(tasks, NOW);
+  assert.equal(card.title, "3 agents");
+  assert.equal(card.state, "running");
+  assert.equal(p.view(card, NOW, 10).count, "1 / 3 done");
+  assert.equal(p.view(card, NOW, 10).left, "", "how many agents are over says nothing of when the rest will be");
+  assert.equal(p.view(card, NOW, 10).note, "Claude Code");
+  assert.equal(p.isStale(card, NOW, 1), false, "agents say nothing while they work: never stuck");
+  const lines = p.view(card, NOW, 10).parts;
+  assert.deepEqual(lines.map((x) => [x.title, x.kind, x.percent, x.note]), [
+    ["Explore the hooks", "done", null, ""],
+    ["Run the tests", "running", null, "npm test"],
+    ["Measure the start", "running", null, ""],
+  ]);
+  assert.equal(lines.find((x) => x.title === "Run the tests").right, "6 min", "how long it has run");
+  assert.ok(card.files.includes("claude-cmd") && card.files.includes("claude-old"), "Remove takes the commands' files too");
+});
+
+test("an earlier batch of agents is not mixed with the one at work", () => {
+  const agent = (id, fields) => task(id, { kind: "agent", parent: "g", auto: true, heartbeat: false, ...fields });
+  const tasks = [
+    agent("old", { title: "Old", state: "done", started: minutesAgo(30), updated: minutesAgo(20) }),
+    agent("early", { title: "Early", state: "done", started: minutesAgo(8), updated: minutesAgo(6) }),
+    agent("late", { title: "Late", started: minutesAgo(7), updated: minutesAgo(7) }),
+  ];
+  const [card] = p.nest(tasks, NOW, 2);
+  assert.deepEqual(card.parts.map((x) => x.title), ["Early", "Late"], "Early ended while Late ran; Old long before");
+  assert.equal(card.title, "2 agents");
+  const over = p.nest([tasks[0]], NOW, 2);
+  assert.deepEqual(over, [], "a batch long over: no card");
+});
+
+test("parents that loop are cards of their own, and a line's lines are its last level", () => {
+  const cards = p.nest([task("a", { parent: "b" }), task("b", { parent: "a" })], NOW);
+  assert.deepEqual(cards.map((c) => c.id).sort(), ["a", "b"]);
+  const deep = p.nest([task("top", {}), task("l1", { parent: "top" }), task("l2", { parent: "l1" }), task("l3", { parent: "l2" })], NOW);
+  assert.equal(deep.length, 1);
+  assert.deepEqual(deep[0].parts.map((x) => x.id), ["l1"]);
+  assert.deepEqual(deep[0].parts[0].subs.map((x) => x.id), ["l2"]);
+});
+
+test("more than eight lines: eight shown, the rest counted", () => {
+  const big = task("big", { parts: Array.from({ length: 11 }, (_, i) => ({ label: `part ${i + 1}`, done: i, total: 10 })) });
+  const v = p.view(big, NOW, 10);
+  assert.equal(v.parts.length, 8);
+  assert.equal(v.moreParts, 3);
+});

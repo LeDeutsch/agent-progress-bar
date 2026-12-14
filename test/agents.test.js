@@ -71,6 +71,25 @@ test("one button in the empty panel, whatever the number of agents", () => {
   assert.equal(agents.connectedText([s("claude", "connected")]), "Claude Code connected");
   assert.equal(agents.connectedText([s("claude", "connected"), s("copilot", "connected"), s("codex", "available")]), "2 agents connected");
   assert.equal(agents.connectedText([s("codex", "available")]), "");
+  assert.deepEqual(agents.connectButton([s("claude", "outdated")]), { cmd: "connect", agent: "claude", label: "Update Claude Code's hooks" });
+  assert.deepEqual(agents.connectButton([s("claude", "outdated"), s("codex", "outdated")]), { cmd: "connections", agent: "", label: "Update the agents' hooks" });
+  assert.equal(agents.connectedText([s("claude", "outdated")]), "Claude Code connected");
+});
+
+test("a tool's state: connected, outdated once an update changed its hooks, or available", () => {
+  const call = { bin: "C:\\Users\\me\\.agent-progress\\bin", windows: true, bash: true };
+  const claude = agent("claude");
+  const connect = (text) => claude.connect(text, call);
+  const now = connect("{}");
+  assert.equal(agents.stateOf("{}", connect), "available");
+  assert.equal(agents.stateOf(now, connect), "connected");
+  assert.equal(agents.stateOf(now.replace(/Bash\|PowerShell\|Agent/g, "Bash|PowerShell"), connect), "outdated");
+  assert.equal(agents.stateOf(now, () => {
+    throw new Error("broken");
+  }), "connected", "cannot tell: no update offered");
+  const copilot = agent("copilot");
+  const file = copilot.connect("", call);
+  assert.equal(agents.stateOf(file, (t) => copilot.connect(t, call)), "connected", "a file of the panel's own");
 });
 
 test("a Connections row per tool: the account for Claude Code only, the step left to do for Codex", () => {
@@ -87,4 +106,8 @@ test("a Connections row per tool: the account for Claude Code only, the step lef
   assert.equal(agents.rowOf(agent("claude"), { ...base, state: "connected" }).todo, "");
   assert.equal(codex.mark, "Cx");
   assert.deepEqual(agents.rowOf(agent("codex"), { ...base, state: "available" }).lines, [["Found on this computer"]]);
+  const old = agents.rowOf(agent("claude"), { ...base, state: "outdated" });
+  assert.equal(old.state, "outdated");
+  assert.equal(old.hooks, true, "still connected: where its hooks are");
+  assert.equal(old.todo, "Update the hooks to show its subagents");
 });

@@ -1,8 +1,8 @@
 {
   "name": "agent-progress-bar",
   "displayName": "Agent Progress Bar",
-  "description": "A progress bar and the time left for the long tasks your AI agents run in the background, in the status bar and in a panel next to the terminal. Connects to Claude Code, Codex, GitHub Copilot and Gemini CLI; works with any agent, command or script.",
-  "version": "0.3.1",
+  "description": "A progress bar and the time left for the long tasks your AI agents run in the background, in the status bar and in a panel next to the terminal. Work split across runners or subagents shows as one card. Connects to Claude Code, Codex, GitHub Copilot and Gemini CLI; works with any agent, command or script.",
+  "version": "0.4.0",
   "publisher": "ludwigdinspel",
   "author": "Ludwig Junior Dinspel",
   "license": "MIT",
@@ -45,6 +45,18 @@
         "command": "agentProgress.showPanel",
         "title": "Show Progress Panel",
         "category": "Agent Progress"
+      },
+      {
+        "command": "agentProgress.notifications",
+        "title": "Notifications",
+        "category": "Agent Progress",
+        "icon": "$(bell)"
+      },
+      {
+        "command": "agentProgress.notificationsUnread",
+        "title": "Notifications (new)",
+        "category": "Agent Progress",
+        "icon": "$(bell-dot)"
       },
       {
         "command": "agentProgress.clearFinished",
@@ -156,6 +168,16 @@
     "menus": {
       "view/title": [
         {
+          "command": "agentProgress.notifications",
+          "when": "view == agentProgress.view && !agentProgress.unread",
+          "group": "navigation@0"
+        },
+        {
+          "command": "agentProgress.notificationsUnread",
+          "when": "view == agentProgress.view && agentProgress.unread",
+          "group": "navigation@0"
+        },
+        {
           "command": "agentProgress.clearFinished",
           "when": "view == agentProgress.view",
           "group": "navigation@1"
@@ -205,6 +227,14 @@
       ],
       "commandPalette": [
         {
+          "command": "agentProgress.notifications",
+          "when": "!agentProgress.unread"
+        },
+        {
+          "command": "agentProgress.notificationsUnread",
+          "when": "agentProgress.unread"
+        },
+        {
           "command": "agentProgress.confirmAdd",
           "when": "agentProgress.pending"
         },
@@ -250,14 +280,14 @@
         },
         "agentProgress.notify": {
           "type": "boolean",
-          "default": true,
-          "description": "Show a notification when a task finishes or fails."
+          "default": false,
+          "description": "Also show a VS Code notification (bottom right) when a task finishes or fails. Either way, the bell at the top of the panel keeps the tasks that ended in this window."
         },
         "agentProgress.demoSeconds": {
           "type": "number",
           "default": 60,
           "minimum": 10,
-          "markdownDescription": "[Show demo tasks](command:agentProgress.demo): four made-up tasks in the panel for this many seconds, one for each thing it shows (a count with the time left, a percentage, a stalled task, a task that ends). Nothing is written to the progress folder. Click again to hide them."
+          "markdownDescription": "[Show demo tasks](command:agentProgress.demo): four made-up tasks in the panel for this many seconds, one for each thing it shows (a count with the time left, a percentage, a stalled task, tests split across four runners that end and ring the bell). Nothing is written to the progress folder. Click again to hide them."
         },
         "agentProgress.deleteFilesAfterHours": {
           "type": "number",

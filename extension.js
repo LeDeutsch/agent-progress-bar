@@ -38,7 +38,8 @@ function settings() {
     /** The folder, only when it is not the standard one (instructions and launchers spell it out). */
     customFolder: path.resolve(folder) === path.resolve(standard) ? null : path.resolve(folder),
     staleMinutes: config.get("staleMinutes", 10),
-    notify: config.get("notify", true),
+    // VS Code's own notification too; the bell above the panel keeps the ends either way.
+    notify: config.get("notify", false),
     keepFinishedMinutes: config.get("keepFinishedMinutes", progress.KEEP_FINISHED_MINUTES),
     deleteAfterHours: config.get("deleteFilesAfterHours", 24),
     showAfterSeconds: config.get("commandsShowAfterSeconds", 20),
@@ -57,9 +58,13 @@ function deleteOld(task, folder) {
   forget(task.id);
 }
 
+/** The cards of the last refresh, by id: what the panel's buttons may act on. */
+let lastCards = new Map();
+
 /**
- * Every task in the folder, finished ones kept for a few minutes. Files with no update for a day
- * (the setting) are deleted on the way, so the folder does not fill up.
+ * Every card to show: the tasks in the folder, the ones with a parent gathered in their parent's
+ * card (lib/progress.js nest()), finished ones kept for a few minutes. Files with no update for a
+ * day (the setting) are deleted on the way, so the folder does not fill up.
  */
 function readTasks(now) {
   const { folder, keepFinishedMinutes, deleteAfterHours, showAfterSeconds } = settings();
@@ -69,7 +74,7 @@ function readTasks(now) {
   } catch {
     return [];
   }
-  const tasks = [];
+  const found = [];
   for (const name of names) {
     const id = name.slice(0, -".json".length);
     const file = path.join(folder, name);
@@ -92,34 +97,95 @@ function readTasks(now) {
         continue;
       }
       lastGood.set(id, task);
-      task.samples = progress.addSample(history.get(id) || [], task, now);
-      history.set(id, task.samples);
-      if (task.state !== "running" && now - task.updated > keepFinishedMinutes * 60000) continue;
-      tasks.push(task);
+      found.push(task);
     } catch {
       // Removed or locked between listing and reading: next tick.
     }
   }
-  return tasks;
+  const cards = [];
+  for (const card of progress.nest(found, now, keepFinishedMinutes)) {
+    card.samples = progress.addSample(history.get(card.id) || [], card, now);
+    history.set(card.id, card.samples);
+    if (card.state !== "running" && now - card.updated > keepFinishedMinutes * 60000) continue;
+    cards.push(card);
+  }
+  return cards;
 }
 
-function notifyEnds(tasks) {
-  const { notify } = settings();
+/** Tasks that ended since this window opened, latest first: what the bell above the panel lists. */
+const ends = [];
+const MAX_ENDS = 50;
+/** How many of them came since the list was last looked at. */
+let unread = 0;
+
+/** The bell above the panel rings (a dot) while ends wait, and the panel's tab counts them. */
+function updateBell() {
+  vscode.commands.executeCommand("setContext", "agentProgress.unread", unread > 0);
+  if (view) view.badge = unread > 0 ? { value: unread, tooltip: `${unread} ${unread === 1 ? "task" : "tasks"} ended` } : undefined;
+}
+
+/**
+ * Each task that ends goes to the bell's list; VS Code's own notification only when the setting
+ * asks for it. A task seen for the first time already over (VS Code just started) is not news.
+ */
+function notifyEnds(tasks, now) {
+  const { notify, staleMinutes } = settings();
+  let rang = false;
   for (const task of tasks) {
     const before = lastState.get(task.id);
     lastState.set(task.id, task.state);
-    if (!notify || before !== "running") continue;
+    if (before !== "running" || task.state === "running") continue;
+    const v = progress.view(task, now, staleMinutes);
+    const took = task.started !== null ? progress.formatDuration(Math.max(0, (task.updated - task.started) / 1000)) : "";
+    // Subagents: who they were. Else the count and the last word, unless it only repeats the state.
+    const agentParts = (task.parts || []).filter((part) => part.kind === "agent");
+    const names = agentParts.slice(0, 3).map((part) => part.title).join(", ") + (agentParts.length > 3 ? `, +${agentParts.length - 3}` : "");
+    const detail = agentParts.length ? names : [v.count, task.detail !== task.state ? task.detail : ""].filter(Boolean).join(" · ");
+    ends.unshift({
+      key: `${task.id}@${task.updated}`,
+      id: task.id,
+      title: task.title,
+      state: task.state,
+      detail,
+      took,
+      at: now,
+      log: task.log,
+    });
+    if (ends.length > MAX_ENDS) ends.length = MAX_ENDS;
+    unread += 1;
+    rang = true;
+    if (!notify) continue;
     if (task.state === "done") vscode.window.showInformationMessage(`${task.title}: done`);
     if (task.state === "failed") vscode.window.showErrorMessage(`${task.title}: failed`);
     if (task.state === "ended") vscode.window.showInformationMessage(`${task.title}: ended`);
   }
+  if (rang) updateBell();
+}
+
+/** The bell's list as the panel shows it. */
+function endRows(now) {
+  return ends.map((e) => ({
+    key: e.key,
+    title: e.title,
+    kind: e.state,
+    detail: e.detail,
+    when: `${progress.formatDuration(Math.max(0, (now - e.at) / 1000))} ago`,
+    hint: [`Ended at ${new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`, e.took ? `took ${e.took}` : ""].filter(Boolean).join(", "),
+    hasLog: Boolean(e.log),
+  }));
 }
 
 function refresh() {
   const now = Date.now();
   const { staleMinutes, keepFinishedMinutes } = settings();
   const tasks = [...readTasks(now), ...demoNow(now)];
-  notifyEnds(tasks);
+  lastCards = new Map(tasks.map((task) => [task.id, task]));
+  notifyEnds(tasks, now);
+  // Looking at the list reads it.
+  if (page === "notifications" && view && view.visible && unread > 0) {
+    unread = 0;
+    updateBell();
+  }
   const text = progress.statusText(tasks, now, staleMinutes);
   if (text) {
     statusItem.text = text;
@@ -142,6 +208,7 @@ function refresh() {
       connectedText: agents.connectedText(states),
       page,
       connections: page === "connections" ? connectionRows(now) : [],
+      notifications: page === "notifications" ? endRows(now) : [],
       summary: progress.summaryText(tasks, now, staleMinutes),
       tasks: progress
         .panelOrder(tasks, now, staleMinutes)
@@ -225,13 +292,19 @@ function demoNow(now) {
   return shown;
 }
 
-/** Deletes a task's progress file. Running tasks are left alone: they would come back. */
+/**
+ * Deletes a card's progress files: its own and its parts'. Running tasks are left alone: they
+ * would come back.
+ */
 function removeTask(task, now) {
   if (progress.kindOf(task, now, settings().staleMinutes) === "running") return;
-  try {
-    fs.unlinkSync(path.join(settings().folder, `${task.id}.json`));
-  } catch {
-    // Already gone.
+  for (const id of task.files || [task.id]) {
+    try {
+      fs.unlinkSync(path.join(settings().folder, `${id}.json`));
+    } catch {
+      // Already gone.
+    }
+    forget(id);
   }
   forget(task.id);
 }
@@ -462,14 +535,15 @@ function isInstalled(agent) {
 
 /**
  * Each tool on this computer with its state: "connected" (its hooks file holds the panel's
- * hooks) or "available". Tools that are not there are left out. Files are read again only when
- * they change.
+ * hooks), "outdated" (hooks an update changed) or "available". Tools that are not there are left
+ * out. Files are read again only when they change.
  */
 function agentStates() {
+  const call = hookCall();
   return agents.AGENTS.filter(isInstalled).map((agent) => ({
     id: agent.id,
     name: agent.name,
-    state: cached(agent.file(where()), (text) => agents.isConnected(text)) ? "connected" : "available",
+    state: cached(agent.file(where()), (text) => agents.stateOf(text, (t) => agent.connect(t, call))),
   }));
 }
 
@@ -482,7 +556,16 @@ function showPage(next) {
 }
 
 function toggleConnections() {
-  page = page === "connections" ? "tasks" : "connections";
+  togglePage("connections");
+}
+
+/** The bell above the panel: the tasks that ended in this window, or back to the tasks. */
+function toggleNotifications() {
+  togglePage("notifications");
+}
+
+function togglePage(name) {
+  page = page === name ? "tasks" : name;
   if (view) view.show(false);
   else showPanel();
   refresh();
@@ -533,7 +616,8 @@ function dayOf(ms) {
 /** Counts a command of a tool (a "claude-", "codex-"... card) the first time it is seen, and once shown. */
 function countAgent(task, shown) {
   const agent = Object.entries(hookAgents).find(([, a]) => task.id.startsWith(a.prefix));
-  if (!agent || task.started === null) return;
+  // Subagents are not commands: the page counts the commands.
+  if (!agent || task.started === null || task.kind === "agent") return;
   const day = dayOf(task.started);
   if (day !== dayOf(Date.now())) return;
   if (!stats || stats.day !== day) stats = { day, tools: {} };
@@ -561,6 +645,17 @@ function countAgent(task, shown) {
 async function connectAgent(id) {
   const agent = agents.byId(id);
   if (!agent) return;
+  const state = agentStates().find((s) => s.id === id)?.state;
+  if (state === "outdated") {
+    await changeAgent(agent, (text) => agent.connect(text, hookCall()), {
+      title: `${agent.label}: now / updated`,
+      question: `${agents.updateNote(agent)}?`,
+      ok: "Update",
+      doneText: `${agent.name}'s hooks updated.${agent.id === "claude" ? " Its subagents show here from now on." : ""}`,
+      same: `${agent.name}'s hooks are up to date.`,
+    });
+    return;
+  }
   const doneText = `${agent.name} connected: the commands it runs from now on show here once they last.${agent.trust ? ` ${agent.trust}.` : ""}`;
   await changeAgent(agent, (text) => agent.connect(text, hookCall()), {
     title: `${agent.label}: now / connected`,
@@ -680,6 +775,18 @@ function onViewMessage(message) {
   }
   if (message.cmd === "connections") return showPage("connections");
   if (message.cmd === "tasks") return showPage("tasks");
+  if (message.cmd === "notifications-clear") {
+    ends.length = 0;
+    unread = 0;
+    updateBell();
+    return refresh();
+  }
+  if (message.cmd === "notification-log") {
+    // Only the logs of the list: the key comes from it.
+    const end = ends.find((e) => e.key === message.key);
+    if (end && end.log) openLog(end);
+    return;
+  }
   if (message.cmd === "guide") return howItWorks();
   if (message.cmd === "confirm") return pending?.settle("ok");
   if (message.cmd === "cancel") return pending?.settle("cancel");
@@ -694,8 +801,8 @@ function onViewMessage(message) {
     }
     return;
   }
-  // Only ids read from the folder are accepted.
-  const task = typeof message.id === "string" ? lastGood.get(message.id) : undefined;
+  // Only the cards of the panel are accepted.
+  const task = typeof message.id === "string" ? lastCards.get(message.id) : undefined;
   if (!task) return;
   if (message.cmd === "log" && task.log) openLog(task);
   if (message.cmd === "remove") {
@@ -713,6 +820,7 @@ const viewProvider = {
     webviewView.onDidChangeVisibility(() => {
       if (webviewView.visible) refresh();
     });
+    updateBell();
     webviewView.onDidDispose(() => {
       if (view === webviewView) view = undefined;
     });
@@ -756,6 +864,8 @@ function activate(context) {
     vscode.commands.registerCommand("agentProgress.connectAgent", () => pickAgent("available", connectAgent)),
     vscode.commands.registerCommand("agentProgress.disconnectAgent", () => pickAgent("connected", disconnectAgent)),
     vscode.commands.registerCommand("agentProgress.connections", toggleConnections),
+    vscode.commands.registerCommand("agentProgress.notifications", toggleNotifications),
+    vscode.commands.registerCommand("agentProgress.notificationsUnread", toggleNotifications),
     vscode.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, {
       provideTextDocumentContent: (uri) => previews.get(uri.path) ?? "",
     }),
@@ -788,6 +898,7 @@ function activate(context) {
   stats = memory.get(STATS_KEY, null);
   if (stats && !stats.tools) stats = null;
   vscode.commands.executeCommand("setContext", BESIDE_KEY, memory.get(BESIDE_KEY, false));
+  updateBell();
   // The agent-progress command: launchers in a fixed place, and in every terminal VS Code opens.
   const launchers = installLaunchers(context);
   const terminals = context.environmentVariableCollection;

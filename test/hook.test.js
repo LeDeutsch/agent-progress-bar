@@ -138,6 +138,119 @@ test("the end of a turn ends what is left of it, other sessions are left alone",
   assert.equal(end.get("claude-toolu_01ABC123").detail, "the Claude Code session ended");
 });
 
+// Real sessions of Claude Code with two subagents each (test/fixtures/claude-subagents.js).
+const captured = require("./fixtures/claude-subagents");
+const CAPTURED_AT = Date.parse("2026-12-14T21:26:37Z");
+
+/**
+ * Plays a captured session through the hook, as the command does on disk, up to `until` ms.
+ * `meta: false`: Claude Code's notes on its subagents cannot be read (an older version).
+ */
+function replay(capture, { until = Infinity, meta = true } = {}) {
+  const files = new Map();
+  const options = { agentMeta: (id) => (meta ? capture.meta[id] || null : null) };
+  for (const [ms, event] of capture.events) {
+    if (ms > until) break;
+    const existing = [...files].map(([id, data]) => ({ id, data }));
+    for (const change of hook.onEvent(event, new Date(CAPTURED_AT + ms), existing, formatDuration, "claude", undefined, options)) {
+      if (change.onlyIfNew && files.has(change.id)) continue;
+      files.set(change.id, { ...(files.get(change.id) || {}), ...change.data });
+    }
+  }
+  return files;
+}
+
+/** The ms of the first captured event that matches. */
+function whenOf(capture, match) {
+  const found = capture.events.find(([, e]) => Object.entries(match).every(([k, v]) => e[k] === v));
+  assert.ok(found, `no captured event ${JSON.stringify(match)}`);
+  return found[0];
+}
+
+test("subagents side by side: a card each in the session's group, their commands inside their own line", () => {
+  const fg = captured.foreground;
+  const session = fg.events[0][1].session_id;
+  const files = replay(fg);
+  const countA = files.get("claude-toolu_01LyGzSVfTnUrfRE9mtsVwG1");
+  const countB = files.get("claude-toolu_01S8XEQUm9AH42iqhYUMYw68");
+  for (const agent of [countA, countB]) {
+    assert.equal(agent.kind, "agent");
+    assert.equal(agent.parent, hook.groupId(session), "one group per session");
+    assert.equal(agent.agent_type, "general-purpose");
+    assert.equal(agent.state, "done");
+    assert.equal(agent.auto, true, "a quick subagent never shows");
+  }
+  assert.equal(countA.title, "Count A");
+  assert.equal(countA.agent_id, "a667cda65ca630fb0", "Claude Code's answer gives its id");
+  const timerA = files.get("claude-toolu_01DYi9PMe1Ge3oEttMUn94wx");
+  const timerB = files.get("claude-toolu_01GtU8WPDzzPaR6r42dF3AM2");
+  assert.equal(timerA.parent, "claude-toolu_01LyGzSVfTnUrfRE9mtsVwG1", "inside Count A's line");
+  assert.equal(timerA.from_agent, "a667cda65ca630fb0");
+  assert.equal(timerB.parent, "claude-toolu_01S8XEQUm9AH42iqhYUMYw68", "inside Count B's line");
+  assert.equal(timerA.state, "done");
+  assert.equal(timerB.state, "done");
+  assert.equal(timerB.detail, "finished in 9 s", "Claude Code's own duration_ms");
+  assert.equal(files.get(hook.groupId(session)), undefined, "the group has no file: the panel makes its card");
+});
+
+test("a subagent that stops ends only what it ran: the other one's command still runs", () => {
+  const fg = captured.foreground;
+  const stopA = whenOf(fg, { hook_event_name: "SubagentStop", agent_id: "a667cda65ca630fb0" });
+  const files = replay(fg, { until: stopA });
+  const timerB = files.get("claude-toolu_01GtU8WPDzzPaR6r42dF3AM2");
+  assert.equal(timerB.state, "running", `Count B's timer, 1 s from its end: ${timerB.state} (${timerB.detail})`);
+  assert.equal(files.get("claude-toolu_01S8XEQUm9AH42iqhYUMYw68").state, "running", "Count B itself");
+  assert.equal(files.get("claude-toolu_01LyGzSVfTnUrfRE9mtsVwG1").state, "done", "Count A, as it stops");
+});
+
+test("without Claude Code's notes on its subagents, their commands still join the session's group", () => {
+  const fg = captured.foreground;
+  const session = fg.events[0][1].session_id;
+  const stopA = whenOf(fg, { hook_event_name: "SubagentStop", agent_id: "a667cda65ca630fb0" });
+  const files = replay(fg, { until: stopA, meta: false });
+  const timerB = files.get("claude-toolu_01GtU8WPDzzPaR6r42dF3AM2");
+  assert.equal(timerB.parent, hook.groupId(session));
+  assert.equal(timerB.parent_title, "Subagents");
+  assert.equal(timerB.state, "running", "still told apart by agent_id");
+});
+
+test("a subagent in the background: done when it stops; the background command it left ends with it", () => {
+  const bg = captured.background;
+  const launched = whenOf(bg, { hook_event_name: "PostToolUse", tool_name: "Agent" });
+  const sleepB = () => replay(bg, { until: launched }).get("claude-toolu_016G6Pt4fQbBkpaBBgDYmtDY");
+  assert.equal(sleepB().background, true);
+  assert.equal(sleepB().agent_id, "a80a4e9d22cadabd5", "async_launched gives its id at once");
+  assert.equal(sleepB().state, "running");
+  const stopB = whenOf(bg, { hook_event_name: "SubagentStop", agent_id: "a80a4e9d22cadabd5" });
+  const atStopB = replay(bg, { until: stopB });
+  assert.equal(atStopB.get("claude-toolu_016G6Pt4fQbBkpaBBgDYmtDY").state, "done", "though Claude Code still lists it as running");
+  assert.equal(atStopB.get("claude-toolu_01M6hETEULSNWbJR8AD3EAPN").state, "running", "Sleep A's command is not Sleep B's");
+
+  const files = replay(bg);
+  const waitA = files.get("claude-toolu_01M6hETEULSNWbJR8AD3EAPN");
+  assert.equal(waitA.task_id, "bnm2bo91j", "the id background_tasks lists it under");
+  assert.equal(waitA.ends_with_agent, true);
+  assert.equal(waitA.state, "ended");
+  assert.equal(waitA.detail, "ended with its agent");
+  assert.equal(files.get("claude-toolu_016qEEPuFiiXGgAHcxeMxXRw").state, "ended", "Sleep A's foreground wait, over when Sleep A stops");
+  assert.equal(files.get("claude-toolu_019HiVmZQXdT5tkYLJENb5pz").state, "done");
+});
+
+test("the main agent's turn does not end what a subagent still runs in the background", () => {
+  const session = "s1";
+  const agent = { session_id: session, hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "toolu_agent", tool_input: { description: "Long job", subagent_type: "general-purpose", run_in_background: true }, tool_response: { isAsync: true, status: "async_launched", agentId: "aJob" } };
+  const command = toolEvent("PreToolUse", { session_id: session, agent_id: "aJob", tool_use_id: "toolu_cmd", tool_input: { command: "make all", description: "Build", run_in_background: true } });
+  const files = play([
+    [{ ...agent, hook_event_name: "PreToolUse", tool_response: undefined }, T0],
+    [agent, T0],
+    [command, later(5)],
+    [{ session_id: session, hook_event_name: "Stop", background_tasks: [{ id: "aJob", type: "subagent", status: "running", description: "Long job" }] }, later(30)],
+  ]);
+  assert.equal(files.get("claude-toolu_agent").state, "running", "listed as running");
+  assert.equal(files.get("claude-toolu_cmd").state, "running", "its agent still works: not listed does not mean over");
+  assert.equal(files.get("claude-toolu_cmd").parent, "claude-toolu_agent", "found through the agent's id, no note needed");
+});
+
 test("commands that show themselves, other tools and empty commands make no card", () => {
   const none = (command, tool = "Bash") => play([[toolEvent("PreToolUse", { tool_name: tool, tool_input: { command } }), T0]]).size === 0;
   assert.ok(none('agent-progress run --title "Tests" cargo test'));
@@ -294,4 +407,25 @@ test("the agent-progress hook command reads the event on stdin and writes the ca
   const bad = spawnSync(process.execPath, [SCRIPT, "hook"], { input: "not json", env: { ...process.env, AGENT_PROGRESS_DIR: dir }, encoding: "utf8" });
   assert.equal(bad.status, 0, "a broken event is ignored, never an error for Claude Code");
   assert.equal(bad.stderr, "");
+});
+
+test("the hook command finds a subagent's line through Claude Code's note next to the transcript", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-progress-hook-"));
+  const projects = fs.mkdtempSync(path.join(os.tmpdir(), "agent-progress-claude-"));
+  const fg = captured.foreground;
+  const [, event] = fg.events.find(([, e]) => e.hook_event_name === "PreToolUse" && e.tool_name === "Bash");
+  const transcript = path.join(projects, `${event.session_id}.jsonl`);
+  // Laid out as Claude Code lays it out: <session>.jsonl, and <session>/subagents/agent-<id>.meta.json.
+  fs.mkdirSync(path.join(projects, event.session_id, "subagents"), { recursive: true });
+  const meta = fg.meta[event.agent_id];
+  fs.writeFileSync(path.join(projects, event.session_id, "subagents", `agent-${event.agent_id}.meta.json`), JSON.stringify({ agentType: "general-purpose", ...meta }));
+  const run = (e) => spawnSync(process.execPath, [SCRIPT, "hook"], { input: JSON.stringify(e), env: { ...process.env, AGENT_PROGRESS_DIR: dir }, encoding: "utf8" });
+  assert.equal(run({ ...event, transcript_path: transcript }).status, 0);
+  const card = JSON.parse(fs.readFileSync(path.join(dir, hook.idOf(event.tool_use_id) + ".json"), "utf8"));
+  assert.equal(card.parent, hook.idOf(meta.toolUseId));
+  assert.equal(card.parent_title, meta.description);
+
+  const lost = run({ ...event, tool_use_id: "toolu_nonote", transcript_path: path.join(projects, "elsewhere.jsonl") });
+  assert.equal(lost.status, 0, "no note: never an error");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "claude-toolu_nonote.json"), "utf8")).parent, hook.groupId(event.session_id));
 });

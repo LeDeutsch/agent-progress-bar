@@ -2,7 +2,7 @@
 
 When an AI agent starts something long in the background (a build, a big batch of files, model work...), you usually get no sign of life until it is over. This extension gives you one: a progress bar and the time left, in the VS Code status bar, with a panel of progress cards next to the terminal when you click it.
 
-It works with any agent, and with any command or script too: put `agent-progress run` in front of a command, or have a script write a small JSON file. With Claude Code, Codex, GitHub Copilot and Gemini CLI, one click is enough: connect them, and every command they run that lasts shows up on its own. The extension reads the progress folder once a second.
+It works with any agent, and with any command or script too: put `agent-progress run` in front of a command, or have a script write a small JSON file. With Claude Code, Codex, GitHub Copilot and Gemini CLI, one click is enough: connect them, and every command they run that lasts shows up on its own. Work split across several runners, processes or subagents shows as one card, with a line for each. The extension reads the progress folder once a second.
 
 ![The Agent Progress panel next to the terminal: several tasks running, one stalled, one failed, two done](media/screenshot.png)
 
@@ -27,16 +27,20 @@ Open the **Agent Progress** panel (next to the terminal, or click the status bar
 
 - In the status bar: `Voice packs 42% · 35 min left`, and `(+1)` when other tasks run too.
 - Click it: the **Agent Progress** panel opens next to the terminal (you can drag it to a side bar). The split button at its top puts it **beside the terminal**, both side by side in the bottom panel; clicking it again puts it back in its own tab. One card per task, with the count (`2,440 / 5,808 takes`), the time left, a detail line and how long it has run. Several agents at once each get their own card: running tasks first, then stalled, failed and done.
-- When the cards do not fit (beside the terminal, a short panel, many tasks), they turn into rows: one line per task with its name, what it is doing, the percentage, the time left and a thin bar. Hover a row (or reach it with the keyboard) for its buttons and the rest of its story.
+- Work split in parts (tests spread over four runners, a job shared by several processes, an agent's subagents) is one card with a line per part: its own bar and count, or what it is doing right now, and how long it has run. The card's bar adds the parts up. Up to eight lines, then `+3 more`.
+
+![Two cards: 3 agents, one done and two running, each with the command it runs; screen tests on four runners, each with its bar and count](media/parts.png)
+
+- When the cards do not fit (beside the terminal, a short panel, many tasks), they turn into rows: one line per task with its name, what it is doing, the percentage, the time left and a thin bar. Hover a row (or reach it with the keyboard) for its buttons and the rest of its story, parts included.
 - **Open log** on a card opens the log the task writes, scrolled to the latest lines: what the agent is doing right now. **Remove** takes a finished, failed or stalled task off the list.
 - The time left follows the speed of the last 3 minutes, so it adjusts when a task speeds up or slows down. Hover it to see where the estimate comes from.
 - A task with no news for 10 minutes is shown as stalled (yellow).
-- A notification when a task finishes or fails.
+- The **bell** at the top of the panel, next to **Clear Finished Tasks**, keeps the tasks that ended since the window opened, latest first: done, failed or ended, with their count or last word, and **Open log**. While some wait to be read, the bell gets a dot and the panel's tab a number. No pop-up in the corner of VS Code: turn `agentProgress.notify` on if you want those too.
 - The colors follow your VS Code theme, light, dark or high contrast.
 
 ## Try it
 
-In the extension's settings, click **Show demo tasks** (or run **Agent Progress: Show or Hide Demo Tasks** from the Command Palette). Four made-up tasks show in the panel and the status bar for a minute: a build with a count and the time left, a model training with a percentage, a stalled task, and tests that end after 20 seconds with their notification. They live in memory only: nothing is written to the progress folder. Click again to hide them.
+In the extension's settings, click **Show demo tasks** (or run **Agent Progress: Show or Hide Demo Tasks** from the Command Palette). Four made-up tasks show in the panel and the status bar for a minute: a build with a count and the time left, a model training with a percentage, a stalled task, and tests spread over four runners, which end after 20 seconds and ring the bell. They live in memory only: nothing is written to the progress folder. Click again to hide them.
 
 From the source folder, `npm run demo` does the same with real progress files for 90 seconds, plus a log, a task with no known progress and a failure.
 
@@ -61,7 +65,15 @@ agent-progress set build --done 42
 agent-progress done build        # or: agent-progress fail build --detail "disk full"
 ```
 
-`agent-progress --help` lists everything.
+Work split across several processes: give each one its own id and `--parent` with the id of the whole task. They show as lines in its card, and each process writes only its own file, so they never overwrite each other:
+
+```sh
+agent-progress set tests --title "Screen tests"      # the card (optional: without it, the card is named "tests")
+agent-progress set tests-1 --parent tests --title "runner 1" --done 3 --total 12 --unit tests
+agent-progress set tests-2 --parent tests --title "runner 2" --done 7 --total 12 --unit tests
+```
+
+`run` takes `--parent` too. `agent-progress --help` lists everything.
 
 Where it is: the extension writes two small launchers in `~/.agent-progress/bin` at each start (`agent-progress` for bash and zsh, `agent-progress.cmd` for Windows). They run the command with VS Code's own runtime, so Node.js is not needed, and they follow the updates of the extension. That folder is on the PATH of every terminal VS Code opens (open a new one after installing); other programs, AI agents included, call the launcher by its full path, which is what the agent instructions do. To have a plain `agent-progress` everywhere, add `~/.agent-progress/bin` to your PATH, or run `npm link` in the extension's source folder (Node.js needed).
 
@@ -96,8 +108,27 @@ Write one JSON file per task in `~/.agent-progress/` (on Windows: `C:\Users\<you
 | `updated` | no | Last update (ISO 8601). Default: the file's modification time. |
 | `heartbeat` | no | `false`: the task says nothing while it runs, so no news does not mean it is stuck. |
 | `auto` | no | `true`: found without the task's help (an agent's hook). Shown once it has lasted a while, quick ones never. |
+| `parts` | no | The task's parts, when one script follows several workers: a list of `{ "label", "done", "total", "percent", "unit", "detail", "state" }`, one line each in the card. |
+| `parent` | no | The id of another task: this one shows as a line in that task's card instead of a card of its own. |
+| `parent_title` | no | The title of a parent that has no file of its own (its card is made from its lines). |
 
-Without `done`/`total` or `percent`, the bar just moves to show the task is alive. Write the file in one go (write to a temporary file, then rename) so it is never read half-written; if it is, the extension keeps the previous value.
+Without `done`/`total` or `percent`, the bar just moves to show the task is alive; a task with parts and no progress of its own adds up the parts' counts. Without a file of its own, a parent's card is running while one of its lines runs, failed if one failed, done once all are.
+
+One script that knows how each of its workers is doing writes `parts`:
+
+```json
+{
+  "title": "Screen tests",
+  "detail": "4 runners",
+  "started": "2026-12-14T21:00:00Z",
+  "parts": [
+    { "label": "runner 1", "done": 12, "total": 12, "state": "done" },
+    { "label": "runner 2", "done": 7, "total": 12, "detail": "editor.test.js" }
+  ]
+}
+```
+
+Several processes that each report for themselves write one file each, with `parent` (as `agent-progress set ... --parent` does above). Write the file in one go (write to a temporary file, then rename) so it is never read half-written; if it is, the extension keeps the previous value.
 
 When the task ends, set `"state": "done"` (or `"failed"`). A finished task leaves the list after 2 minutes (a line at the bottom of its card empties meanwhile), or right away with **Remove** on its card or **Clear Finished Tasks** (the button at the top of the panel), which delete its file. Progress files with no update for a day are deleted by themselves, with the logs `agent-progress` wrote in the progress folder; logs elsewhere are never touched.
 
@@ -136,7 +167,7 @@ function report(done, total, state = "running") {
 
 ### Telling an AI agent
 
-Click **Add agent instructions** in the empty panel (or **Agent Progress: Add Agent Instructions** in the Command Palette). The section it adds, between `<!-- agent-progress:start -->` and `<!-- agent-progress:end -->`, tells the agent to run its long commands through the launcher, `~/.agent-progress/bin/agent-progress run --title "<what it does>" <command>` (or `agent-progress.cmd` from PowerShell), and to report a script's progress with `set`, `done` and `fail`.
+Click **Add agent instructions** in the empty panel (or **Agent Progress: Add Agent Instructions** in the Command Palette). The section it adds, between `<!-- agent-progress:start -->` and `<!-- agent-progress:end -->`, tells the agent to run its long commands through the launcher, `~/.agent-progress/bin/agent-progress run --title "<what it does>" <command>` (or `agent-progress.cmd` from PowerShell), to report a script's progress with `set`, `done` and `fail`, and to give each part of work split across processes or agents its own id with `--parent`.
 
 An agent can also write the JSON file itself, as described above.
 
@@ -150,7 +181,7 @@ The empty panel shows one button, whatever the number of agents: **Connect Claud
 
 | Tool | Where the hooks go | Good to know |
 |---|---|---|
-| Claude Code | `~/.claude/settings.json` | Picked up right away. Background commands end at the end of Claude's turn. |
+| Claude Code | `~/.claude/settings.json` | Picked up right away. Its subagents show too. Background commands end at the end of Claude's turn. |
 | Codex | `~/.codex/hooks.json` | Codex asks you to trust a new hook once: run `/hooks` in Codex. |
 | GitHub Copilot | `~/.copilot/hooks/agent-progress.json`, a file of the extension's own | Read by Copilot CLI and by VS Code's agent mode (Copilot sessions). Disconnect deletes the file. |
 | Gemini CLI | `~/.gemini/settings.json` | Gemini waits for its hooks: about 0.1 s per command. |
@@ -160,6 +191,8 @@ From then on:
 - A command an agent runs gets a card once it has lasted 20 seconds (`agentProgress.commandsShowAfterSeconds`); quicker ones never show. The title is the description the agent gave the command, or its first line.
 - A command in the foreground turns done or failed when it ends, with how long it took or the first line of the error.
 - A command in Claude Code's **background** runs until Claude Code no longer lists it at the end of its turn. Claude Code does not say how a background command ended, so its card says **ended** (grey) instead of done or failed. Commands run through `agent-progress run` already have their own card and get no second one.
+- Claude Code's **subagents** (its Agent tool) show as one card per session, `3 agents`, with a line per subagent: what it is doing (the long command it runs) and how long it has run. The card counts how many are over (`1 / 3 done`) and gives no time left: agents working side by side say nothing of when the others will be through. When a subagent stops, only what it ran ends; the others' commands keep running. To find a subagent's line, the hook reads the small note Claude Code keeps next to its transcript (`subagents/agent-<id>.meta.json`: the id of the call that started it and its description), never the transcript itself.
+- Connected with an earlier version, Claude Code's hooks only watch its commands: the empty panel offers **Update Claude Code's hooks**, and the Connections page an **Update** button. As with Connect, the change shows side by side first.
 
 The hooks only watch: they never change a command, never answer a permission prompt, and always end well (a Copilot hook that failed would deny the command, so each one ends with `exit 0`). Claude Code and Codex do not wait for them (`"async": true`). If the extension is uninstalled, they stay quiet.
 
@@ -167,10 +200,10 @@ Not supported for now: **Cursor** (its hook before a command must answer "allow"
 
 The account button at the top of the panel opens the **Connections** page (click it again, or the arrow, to go back to the tasks). One row per tool on your computer: Claude Code's shows the account it is signed in with (its name and the address, masked: `al•••@example.com`); each connected tool shows how many commands it ran today and how many lasted long enough to show, the last one, where its hooks are (click to open the file), and what is left to do in the tool itself. **Disconnect** takes the hooks out, shown side by side first like Connect. A row lays itself out for the room it has: in a narrow panel, one short line with **Show more** for the rest; in a wide one, all the details on one line.
 
-To add Claude Code's hooks by hand (if your settings file has comments, the extension leaves it alone), put this in the `hooks` of `~/.claude/settings.json`, once for each of `PreToolUse`, `PostToolUse`, `PostToolUseFailure` (with `"matcher": "Bash|PowerShell"`) and `Stop`, `SubagentStop`, `SessionEnd` (without a matcher). For the other tools, the extension's own `agent-progress hook codex`, `hook copilot <event>` and `hook gemini` read their events the same way.
+To add Claude Code's hooks by hand (if your settings file has comments, the extension leaves it alone), put this in the `hooks` of `~/.claude/settings.json`, once for each of `PreToolUse`, `PostToolUse`, `PostToolUseFailure` (with `"matcher": "Bash|PowerShell|Agent"`) and `Stop`, `SubagentStop`, `SessionEnd` (without a matcher). For the other tools, the extension's own `agent-progress hook codex`, `hook copilot <event>` and `hook gemini` read their events the same way.
 
 ```json
-{ "matcher": "Bash|PowerShell", "hooks": [{ "type": "command", "command": "\"$HOME/.agent-progress/bin/agent-progress\" hook", "async": true, "timeout": 30 }] }
+{ "matcher": "Bash|PowerShell|Agent", "hooks": [{ "type": "command", "command": "\"$HOME/.agent-progress/bin/agent-progress\" hook", "async": true, "timeout": 30 }] }
 ```
 
 ## Settings
@@ -183,13 +216,13 @@ Click the gear at the top of the **Agent Progress** panel, or press `Ctrl+,` (`C
 | `agentProgress.staleMinutes` | `10` | No update for this long: shown as stalled. |
 | `agentProgress.keepFinishedMinutes` | `2` | How long a finished task stays in the list. |
 | `agentProgress.deleteFilesAfterHours` | `24` | Progress files with no update for this long are deleted. `0`: never. |
-| `agentProgress.notify` | `true` | Notification when a task finishes or fails. |
+| `agentProgress.notify` | `false` | Also a VS Code notification (bottom right) when a task finishes or fails. The bell keeps them either way. |
 | `agentProgress.commandsShowAfterSeconds` | `20` | With an agent connected, a command shows once it has lasted this long. |
 | `agentProgress.demoSeconds` | `60` | How long the demo tasks stay. Its description holds the **Show demo tasks** link. |
 
 ## Privacy
 
-The extension reads the progress folder and the log files the tasks point to. It writes only its two launchers in `~/.agent-progress/bin`, deletes finished task files when you ask it to (and at once the cards of quick agent commands, which never show), edits an agent's instruction file only when you pick it in **Add agent instructions**, and an agent's settings only when you click **Connect** or **Disconnect**. The agents' hook writes one small file per command in the progress folder, with its description and the start of the command line. For the Connections page, it reads the name and address of the account Claude Code is signed in with from Claude Code's own `~/.claude.json`, and shows the address masked; it remembers how many commands each agent ran today, in VS Code's storage for the extension. It never connects to the network and collects nothing.
+The extension reads the progress folder and the log files the tasks point to. It writes only its two launchers in `~/.agent-progress/bin`, deletes finished task files when you ask it to (and at once the cards of quick agent commands, which never show), edits an agent's instruction file only when you pick it in **Add agent instructions**, and an agent's settings only when you click **Connect** or **Disconnect**. The agents' hook writes one small file per command (and per Claude Code subagent) in the progress folder, with its description and the start of the command line; for a subagent's commands, it reads the note Claude Code keeps about that subagent (`subagents/agent-<id>.meta.json`, next to the session's transcript), never a transcript. For the Connections page, it reads the name and address of the account Claude Code is signed in with from Claude Code's own `~/.claude.json`, and shows the address masked; it remembers how many commands each agent ran today, in VS Code's storage for the extension. It never connects to the network and collects nothing.
 
 ## License
 

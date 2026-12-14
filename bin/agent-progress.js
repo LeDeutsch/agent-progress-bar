@@ -14,7 +14,7 @@ const { formatDuration } = require("../lib/progress");
 const HELP = `agent-progress: show a task in the Agent Progress Bar extension.
 
 Wrap a command (the card shows it running, its output is the log, done or failed at the end):
-  agent-progress run [--title T] [--id ID] [--parse] [--unit U] [--log FILE] <command...>
+  agent-progress run [--title T] [--id ID] [--parse] [--unit U] [--log FILE] [--parent P] <command...>
     --parse    read progress from the output: the last "12/100", "12 of 100" or "45%"
   Options go before the command; from the command on, everything is the command's own
   ("agent-progress run --title Tests cargo test --release"). A "--" before it works too.
@@ -22,11 +22,15 @@ Wrap a command (the card shows it running, its output is the log, done or failed
 Report progress yourself:
   agent-progress set <id> [--title T] [--done N --total N | --percent P] [--unit U]
                           [--detail D] [--log FILE] [--eta SECONDS] [--state running|done|failed]
+                          [--parent P]
   agent-progress done <id> [--detail D]
   agent-progress fail <id> [--detail D]
   agent-progress remove <id>
 
 set keeps the fields it is not given, so "set build --done 42" is enough after the first call.
+--parent P shows the task as a line inside the card of task P: work split across several
+processes or agents, one id each ("set tests-1 --parent tests --title 'runner 1' --done 3
+--total 12"). A parent with no file of its own gets a card made from its lines.
 Files go in ~/.agent-progress (AGENT_PROGRESS_DIR to change it).
 
   agent-progress hook [claude|codex|copilot|gemini] [event]
@@ -107,6 +111,7 @@ function run(options, args) {
   const startedAt = Date.now();
   const data = { title: options.title || line, started: new Date(startedAt).toISOString(), state: "running", log, detail: "" };
   if (options.unit) data.unit = options.unit;
+  if (options.parent) data.parent = options.parent;
   const save = () => {
     data.updated = now();
     try {
@@ -185,6 +190,37 @@ function run(options, args) {
 }
 
 /**
+ * What Claude Code noted about one of its subagents, next to the session's transcript:
+ * `<session>/subagents/agent-<id>.meta.json`, with the id of the Agent call that started it
+ * (toolUseId) and its description. Null when it cannot be read (an older Claude Code, a file
+ * not written yet). Only that small file is read, never a transcript.
+ */
+function agentMeta(event, agentId) {
+  const id = String(agentId || "").replace(/[^A-Za-z0-9_-]/g, "");
+  if (!id) return null;
+  const files = [];
+  const own = typeof event.agent_transcript_path === "string" ? event.agent_transcript_path : "";
+  if (own && path.basename(own) === `agent-${id}.jsonl`) files.push(own.replace(/\.jsonl$/i, ".meta.json"));
+  const transcript = typeof event.transcript_path === "string" ? event.transcript_path : "";
+  if (transcript && /\.jsonl$/i.test(transcript)) {
+    // The session's transcript, or (inside a subagent, in some versions) the subagent's own.
+    if (path.basename(path.dirname(transcript)) === "subagents") files.push(path.join(path.dirname(transcript), `agent-${id}.meta.json`));
+    else files.push(path.join(transcript.replace(/\.jsonl$/i, ""), "subagents", `agent-${id}.meta.json`));
+  }
+  for (const file of files) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (meta && typeof meta.toolUseId === "string") {
+        return { toolUseId: meta.toolUseId, description: typeof meta.description === "string" ? meta.description : "" };
+      }
+    } catch {
+      // Not there (yet): the next file, or none.
+    }
+  }
+  return null;
+}
+
+/**
  * An AI coding tool's hook event on stdin: `agent-progress hook [claude|codex|copilot|gemini]
  * [event]` (lib/hook.js says what it writes; the event name is given when the tool leaves it out
  * of the event). Never fails and never says anything the tool would act on: whatever happens,
@@ -211,7 +247,8 @@ function hook(tool, eventName) {
   } catch {
     // No folder yet.
   }
-  for (const change of hookLib.onEvent(event, new Date(), existing, formatDuration, tool, eventName)) {
+  const options = { agentMeta: (agentId) => agentMeta(event, agentId) };
+  for (const change of hookLib.onEvent(event, new Date(), existing, formatDuration, tool, eventName, options)) {
     try {
       if (change.onlyIfNew) {
         fs.mkdirSync(folder(), { recursive: true });

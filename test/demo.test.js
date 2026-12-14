@@ -25,10 +25,13 @@ test("the demo shows four tasks, each one a different thing the panel shows", ()
   assert.equal(views["demo:tests"].kind, "done");
 });
 
-test("the tests run, then end a third of the way in, and start leaving the list", () => {
+test("the tests run on four runners, then end a third of the way in, and start leaving the list", () => {
   const before = shown(10)["demo:tests"];
   assert.equal(before.kind, "running");
-  assert.equal(before.count, "24 / 48 tests");
+  assert.equal(before.count, "28 / 48 tests");
+  assert.deepEqual(before.parts.map((x) => x.right), ["9 / 12", "6 / 12", "7 / 12", "6 / 12"]);
+  const midway = shown(15)["demo:tests"].parts;
+  assert.deepEqual(midway.map((x) => x.kind), ["done", "running", "running", "running"], "the fastest runner is through first");
   const after = shown(50)["demo:tests"];
   assert.equal(after.kind, "done");
   assert.equal(after.when, "30 s ago", "ended at 20 s, not at every update");

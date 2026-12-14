@@ -22,7 +22,7 @@ test("connecting adds one async hook per event and keeps everything else", () =>
   assert.deepEqual(Object.keys(settings.hooks).sort(), ["PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "Stop", "SubagentStop"]);
   assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, "npx prettier --write", "the user's own hook stays first");
   const ours = settings.hooks.PreToolUse[0];
-  assert.equal(ours.matcher, "Bash|PowerShell");
+  assert.equal(ours.matcher, "Bash|PowerShell|Agent", "the shell commands, and the subagents");
   assert.deepEqual(ours.hooks[0], { type: "command", command: CALL.command, async: true, timeout: 30 });
   assert.equal(settings.hooks.Stop[0].matcher, undefined);
   assert.ok(claude.isConnected(out));
@@ -34,6 +34,25 @@ test("connecting twice changes nothing, disconnecting gives the file back as it 
   assert.equal(claude.connect(once, CALL), once);
   assert.equal(claude.disconnect(once), SETTINGS);
   assert.equal(claude.disconnect(claude.connect("", CALL)), "{}\n", "a file that was empty");
+});
+
+test("hooks written by an earlier version are out of date; where they sit does not matter", () => {
+  // As 0.3 wrote them: the shell commands only.
+  const old = JSON.parse(claude.connect(SETTINGS, CALL));
+  for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"]) {
+    for (const group of old.hooks[event]) if (claude.isOurs(group.hooks[0])) group.matcher = "Bash|PowerShell";
+  }
+  const oldText = JSON.stringify(old, null, 2);
+  assert.equal(claude.isUpToDate(oldText, claude.connect(oldText, CALL)), false);
+  const now = claude.connect(oldText, CALL);
+  assert.equal(claude.isUpToDate(now, claude.connect(now, CALL)), true);
+  // The user moved their own hook after ours: same hooks, still up to date.
+  const moved = JSON.parse(now);
+  moved.hooks.PostToolUse.reverse();
+  const movedText = JSON.stringify(moved, null, 2);
+  assert.equal(claude.isUpToDate(movedText, claude.connect(movedText, CALL)), true);
+  assert.equal(claude.isUpToDate(now, claude.connect(now, { command: '"/elsewhere/agent-progress" hook' })), false, "the launchers moved");
+  assert.equal(claude.isUpToDate("{ broken", "{}"), true, "unreadable: nothing to offer");
 });
 
 test("a group shared with the user's own hooks loses only ours", () => {
