@@ -12,9 +12,16 @@ const at = (seconds) => START + seconds * 1000;
 const shown = (seconds, options) =>
   Object.fromEntries(demo.demoTasks(START, at(seconds), options).map((task) => [task.id, p.view(task, at(seconds), options?.staleMinutes ?? 10, 1)]));
 
-test("the demo shows four tasks, each one a different thing the panel shows", () => {
+test("the demo shows five tasks, each one a different thing the panel shows", () => {
   const views = shown(30);
-  assert.deepEqual(Object.keys(views), ["demo:build", "demo:training", "demo:stalled", "demo:tests"]);
+  assert.deepEqual(Object.keys(views), ["demo:build", "demo:training", "demo:wait", "demo:stalled", "demo:tests"]);
+  assert.equal(views["demo:wait"].origin, "agent", "an agent's own command");
+  assert.match(views["demo:wait"].when, /^background, /);
+  assert.equal(views["demo:build"].origin, "script");
+  const who = Object.fromEntries(demo.demoTasks(START, at(30)).map((t) => [t.id, p.whoOf(t).title]));
+  assert.equal(who["demo:training"], "Demo project", "launched by the made-up agent");
+  assert.equal(who["demo:tests"], "Demo project");
+  assert.equal(who["demo:build"], "Run by you");
   for (const v of Object.values(views)) assert.match(v.title, /^Demo: /);
   assert.equal(views["demo:build"].kind, "running");
   assert.equal(views["demo:build"].count, "60 / 200 files");
@@ -44,7 +51,7 @@ test("the stalled task is stalled whatever the setting", () => {
 });
 
 test("the demo ends after its seconds, and a short demo still shows the tests ending", () => {
-  assert.equal(demo.demoTasks(START, at(59.9)).length, 4);
+  assert.equal(demo.demoTasks(START, at(59.9)).length, 5);
   assert.deepEqual(demo.demoTasks(START, at(60)), []);
   assert.deepEqual(demo.demoTasks(START, at(-1)), []);
   assert.equal(shown(6, { seconds: 15 })["demo:tests"].kind, "done");

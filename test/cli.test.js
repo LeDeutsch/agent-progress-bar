@@ -11,18 +11,22 @@ const progress = require("../lib/progress");
 const BIN = path.join(__dirname, "..", "bin", "agent-progress.js");
 const STEPS = path.join(__dirname, "fixtures", "steps.js");
 
+/** The environment of a command run by hand: no agent's session (the tests may run inside one). */
+function envOf(dir, extra = {}) {
+  const env = { ...process.env, AGENT_PROGRESS_DIR: dir, ...extra };
+  if (!("CLAUDE_CODE_SESSION_ID" in extra)) delete env.CLAUDE_CODE_SESSION_ID;
+  return env;
+}
+
 /** Runs the real command with its own progress folder, never the user's. */
-function agentProgress(args) {
+function agentProgress(args, extra) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-progress-test-"));
-  const result = spawnSync(process.execPath, [BIN, ...args], {
-    env: { ...process.env, AGENT_PROGRESS_DIR: dir },
-    encoding: "utf8",
-  });
+  const result = spawnSync(process.execPath, [BIN, ...args], { env: envOf(dir, extra), encoding: "utf8" });
   return { ...result, dir };
 }
 
-function again(dir, args) {
-  return spawnSync(process.execPath, [BIN, ...args], { env: { ...process.env, AGENT_PROGRESS_DIR: dir }, encoding: "utf8" });
+function again(dir, args, extra) {
+  return spawnSync(process.execPath, [BIN, ...args], { env: envOf(dir, extra), encoding: "utf8" });
 }
 
 const readJson = (dir, id) => JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), "utf8"));
@@ -114,6 +118,23 @@ test("--parent makes a task a line of another one's card", () => {
   const bad = again(first.dir, ["set", "tests-3", "--parent", "../x"]);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /--parent/);
+});
+
+test("launched by an agent's command, the task names the agent's session; by hand, none", () => {
+  const session = { CLAUDE_CODE_SESSION_ID: "6d1c2f40-1a2b-4c3d-8e9f-0a1b2c3d4e5f" };
+  const first = agentProgress(["set", "rythme", "--title", "Tests de rythme", "--done", "1", "--total", "5"], session);
+  assert.equal(first.status, 0, first.stderr);
+  const card = readJson(first.dir, "rythme");
+  assert.equal(card.session, session.CLAUDE_CODE_SESSION_ID);
+  assert.equal(card.source, "Claude Code");
+  assert.equal(card.project, path.basename(process.cwd()));
+  assert.equal(again(first.dir, ["set", "rythme", "--done", "2"], { CLAUDE_CODE_SESSION_ID: "another" }).status, 0);
+  assert.equal(readJson(first.dir, "rythme").session, session.CLAUDE_CODE_SESSION_ID, "its first session stays");
+  const byHand = agentProgress(["set", "export", "--done", "1", "--total", "2"]);
+  assert.equal(readJson(byHand.dir, "export").session, undefined);
+  const run = agentProgress(["run", "--title", "Quick", "--id", "quick", process.execPath, "-e", "0"], session);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readJson(run.dir, "quick").session, session.CLAUDE_CODE_SESSION_ID, "run too");
 });
 
 test("a bad call says what is wrong and changes nothing", () => {

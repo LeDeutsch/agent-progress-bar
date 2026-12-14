@@ -103,7 +103,8 @@ function readTasks(now) {
     }
   }
   const cards = [];
-  for (const card of progress.nest(found, now, keepFinishedMinutes)) {
+  // A script launched by an agent's command and that command: one card (lib/progress.js link()).
+  for (const card of progress.link(progress.nest(found, now, keepFinishedMinutes))) {
     card.samples = progress.addSample(history.get(card.id) || [], card, now);
     history.set(card.id, card.samples);
     if (card.state !== "running" && now - card.updated > keepFinishedMinutes * 60000) continue;
@@ -162,6 +163,50 @@ function notifyEnds(tasks, now) {
   if (rang) updateBell();
 }
 
+/**
+ * The names of Claude Code's conversations, by session id ({ name, project }), from the small
+ * file it keeps for each one running (~/.claude/sessions/<pid>.json: its name, its folder).
+ * Read again only when a file changes; a name seen once is kept for this window, after the
+ * conversation is over.
+ */
+const sessionNames = {};
+function readSessionNames() {
+  const dir = path.join(os.homedir(), ".claude", "sessions");
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((name) => name.endsWith(".json"));
+  } catch {
+    return sessionNames;
+  }
+  for (const name of names) {
+    const found = cached(path.join(dir, name), (text) => {
+      try {
+        const s = JSON.parse(text);
+        if (!s || typeof s.sessionId !== "string" || typeof s.name !== "string") return null;
+        return { id: s.sessionId, name: s.name.slice(0, 60), project: typeof s.cwd === "string" ? path.basename(s.cwd) : "" };
+      } catch {
+        return null;
+      }
+    });
+    if (found) sessionNames[found.id] = { name: found.name, project: found.project };
+  }
+  return sessionNames;
+}
+
+/** How the panel lays out the cards: the setting, "sections" unless it says otherwise. */
+const LAYOUTS = ["sections", "labels", "tree", "columns"];
+function layoutOf() {
+  const value = vscode.workspace.getConfiguration("agentProgress").get("layout", "sections");
+  return LAYOUTS.includes(value) ? value : "sections";
+}
+
+/** The filter above the cards ("all", "agents", "scripts"), kept from one session to the next. */
+const FILTER_KEY = "agentProgress.filter";
+function filterOf() {
+  const value = memory ? memory.get(FILTER_KEY, "all") : "all";
+  return ["all", "agents", "scripts"].includes(value) ? value : "all";
+}
+
 /** The bell's list as the panel shows it. */
 function endRows(now) {
   return ends.map((e) => ({
@@ -199,9 +244,27 @@ function refresh() {
   } else {
     statusItem.hide();
   }
-  if (view && view.visible) {
+  const panelOpen = Boolean(view && view.visible);
+  const windowOpen = Boolean(dashboard && dashboard.visible);
+  if (!panelOpen && !windowOpen) return;
+  // The cards as the layout and the filter show them; the columns are a filter of their own.
+  const layout = layoutOf();
+  const filter = layout === "columns" ? "all" : filterOf();
+  const names = readSessionNames();
+  const shown = tasks.filter((task) => filter === "all" || (filter === "agents") === (progress.originOf(task) === "agent"));
+  const cards = {
+    layout,
+    filter,
+    total: tasks.length,
+    summary: progress.summaryText(shown, now, staleMinutes),
+    tasks: progress
+      .panelOrder(shown, now, staleMinutes)
+      .map((task) => ({ ...progress.view(task, now, staleMinutes, keepFinishedMinutes), who: progress.whoOf(task, names) })),
+  };
+  if (panelOpen) {
     const states = agentStates();
     view.webview.postMessage({
+      ...cards,
       confirm: pending ? { question: pending.question, ok: pending.ok } : null,
       agents: states,
       connectButton: agents.connectButton(states),
@@ -209,12 +272,55 @@ function refresh() {
       page,
       connections: page === "connections" ? connectionRows(now) : [],
       notifications: page === "notifications" ? endRows(now) : [],
-      summary: progress.summaryText(tasks, now, staleMinutes),
-      tasks: progress
-        .panelOrder(tasks, now, staleMinutes)
-        .map((task) => progress.view(task, now, staleMinutes, keepFinishedMinutes)),
     });
   }
+  // The window shows the tasks only: the bell, the connections and the questions stay in the panel.
+  if (windowOpen) dashboard.webview.postMessage({ ...cards, page: "tasks", window: true, confirm: null, agents: [], connectButton: null, connectedText: "" });
+}
+
+/** The panel in a window of its own, beside the editor: a dashboard (null until opened). */
+let dashboard = null;
+
+/**
+ * Opens the tasks in a tab, then moves that tab into a new window (VS Code 1.85 and later); an
+ * older VS Code keeps it as a tab. Opened already: brought to the front.
+ */
+async function openWindow() {
+  if (dashboard) {
+    dashboard.reveal();
+    return;
+  }
+  dashboard = vscode.window.createWebviewPanel("agentProgress.dashboard", "Agent Progress", vscode.ViewColumn.Active, {
+    enableScripts: true,
+    retainContextWhenHidden: true,
+    localResourceRoots: [],
+  });
+  dashboard.iconPath = vscode.Uri.joinPath(extensionUri, "media", "progress.svg");
+  dashboard.webview.html = panelHtml(nonce());
+  dashboard.webview.onDidReceiveMessage(onViewMessage);
+  dashboard.onDidChangeViewState(() => refresh());
+  dashboard.onDidDispose(() => {
+    dashboard = null;
+  });
+  try {
+    await vscode.commands.executeCommand("workbench.action.moveEditorToNewWindow");
+  } catch {
+    // An older VS Code: the dashboard stays a tab, which can be dragged out by hand.
+  }
+  refresh();
+}
+
+/** Picks how the panel lays out the cards; the same as the setting. */
+async function chooseLayout() {
+  const current = layoutOf();
+  const choices = [
+    { value: "sections", label: "Sections", detail: "A heading per agent conversation, its cards under it; your own scripts last" },
+    { value: "labels", label: "Labels", detail: "The cards side by side, each labeled Agent or Script, with who launched it" },
+    { value: "tree", label: "Tree", detail: "One block per conversation: its scripts as lines, their parts under them" },
+    { value: "columns", label: "Columns", detail: "What the agents do on the left, the scripts on the right" },
+  ].map((c) => ({ ...c, description: c.value === current ? "current" : "" }));
+  const pick = await vscode.window.showQuickPick(choices, { title: "Agent Progress layout", placeHolder: "How the cards are laid out (agentProgress.layout)" });
+  if (pick) await vscode.workspace.getConfiguration("agentProgress").update("layout", pick.value, vscode.ConfigurationTarget.Global);
 }
 
 function nonce() {
@@ -775,6 +881,10 @@ function onViewMessage(message) {
   }
   if (message.cmd === "connections") return showPage("connections");
   if (message.cmd === "tasks") return showPage("tasks");
+  if (message.cmd === "filter") {
+    if (["all", "agents", "scripts"].includes(message.value)) memory.update(FILTER_KEY, message.value).then(refresh);
+    return;
+  }
   if (message.cmd === "notifications-clear") {
     ends.length = 0;
     unread = 0;
@@ -864,6 +974,9 @@ function activate(context) {
     vscode.commands.registerCommand("agentProgress.connectAgent", () => pickAgent("available", connectAgent)),
     vscode.commands.registerCommand("agentProgress.disconnectAgent", () => pickAgent("connected", disconnectAgent)),
     vscode.commands.registerCommand("agentProgress.connections", toggleConnections),
+    vscode.commands.registerCommand("agentProgress.openWindow", openWindow),
+    vscode.commands.registerCommand("agentProgress.chooseLayout", chooseLayout),
+    { dispose: () => dashboard && dashboard.dispose() },
     vscode.commands.registerCommand("agentProgress.notifications", toggleNotifications),
     vscode.commands.registerCommand("agentProgress.notificationsUnread", toggleNotifications),
     vscode.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- **Agents and scripts told apart**: a card is an agent's own work (a command it runs, its subagents) or a script that reports its own progress. A script launched by an agent's command and that command are now **one card**: the script's progress, **launched by** and the conversation's name, and how long the command has run (`background, 10 min`). They are matched by the agent's session: Claude Code gives every command it runs `CLAUDE_CODE_SESSION_ID`, the processes it starts keep it, and `agent-progress` writes it in the task's file on its own (a script that writes its file itself adds `"session"`). Of two commands the agent sent together, the script goes with the one in the background.
+- **Four layouts**, `agentProgress.layout` or **Choose Layout** in the `...` menu above the panel: **Sections** (the default: a heading per agent conversation, then your own scripts), **Labels** (an Agent or Script label on each card), **Tree** (a block per conversation, its tasks as lines, their parts under them), **Columns** (agents on the left, scripts on the right).
+- **All / Agents / Scripts** above the cards, kept from one session to the next.
+- **Open in New Window**, after Clear Finished Tasks: the tasks in a window of their own, like a dashboard.
+- The conversations are named as Claude Code names them (`recorder-84`, from its note in `~/.claude/sessions`), else after their project folder; the hooks now write the folder's name in their cards.
+- As rows (a short panel, beside the terminal), a card's parts stay visible as small lines under it.
+- The demo has a made-up agent's conversation, with a command of its own.
+
 ## 0.4.0
 
 - **The bell**: at the top of the panel, next to Clear Finished Tasks, it keeps the tasks that ended since the window opened, latest first (done, failed or ended, their count or last word, Open log). It gets a dot and the panel's tab a number while some wait to be read. VS Code's pop-ups in the corner are off by default: `agentProgress.notify` brings them back.

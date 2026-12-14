@@ -272,7 +272,8 @@ test("a session's subagents: one card, \"3 agents\", the command each one runs a
   assert.equal(card.state, "running");
   assert.equal(p.view(card, NOW, 10).count, "1 / 3 done");
   assert.equal(p.view(card, NOW, 10).left, "", "how many agents are over says nothing of when the rest will be");
-  assert.equal(p.view(card, NOW, 10).note, "Claude Code");
+  assert.equal(p.view(card, NOW, 10).note, "", "who runs them is said by the panel");
+  assert.equal(card.source, "Claude Code");
   assert.equal(p.isStale(card, NOW, 1), false, "agents say nothing while they work: never stuck");
   const lines = p.view(card, NOW, 10).parts;
   assert.deepEqual(lines.map((x) => [x.title, x.kind, x.percent, x.note]), [
@@ -312,4 +313,79 @@ test("more than eight lines: eight shown, the rest counted", () => {
   const v = p.view(big, NOW, 10);
   assert.equal(v.parts.length, 8);
   assert.equal(v.moreParts, 3);
+});
+
+// Agents and scripts: where a card comes from, and a script merged with the command that launched it.
+test("a script launched by an agent's command and that command are one card", () => {
+  const S = "session-1";
+  const command = (id, fields) => task(id, { auto: true, heartbeat: false, source: "Claude Code", session: S, project: "Recorder", background: true, ...fields });
+  const cards = p.link([
+    command("claude-old", { title: "Earlier command", started: minutesAgo(30), updated: minutesAgo(20), state: "done" }),
+    command("claude-run", { title: "Relancer les tests de rythme", command: "node instables.js", started: minutesAgo(10.2) }),
+    task("rythme", { title: "Tests de rythme", session: S, started: minutesAgo(10.1), done: 4, total: 5 }),
+    // Another conversation's command, started between the two: never taken for this one's.
+    command("claude-other", { title: "Another session", session: "session-2", started: minutesAgo(10.15) }),
+    task("export", { title: "Export images", started: minutesAgo(3) }),
+  ]);
+  assert.deepEqual(cards.map((c) => c.id).sort(), ["claude-old", "claude-other", "export", "rythme"], "the command that launched the script is taken in");
+  const rythme = cards.find((c) => c.id === "rythme");
+  assert.equal(rythme.launch.title, "Relancer les tests de rythme", "the latest command of its session before it, running then");
+  assert.equal(rythme.project, "Recorder", "what the command knew");
+  const v = p.view(rythme, NOW, 10);
+  assert.equal(v.when, "background, 10 min", "since its command started, in the background");
+  assert.match(v.whenHint, /Launched by the command "Relancer les tests de rythme"\nnode instables\.js/);
+  assert.equal(v.launched, true);
+  assert.equal(v.origin, "script");
+  const late = p.link([command("claude-x", { started: minutesAgo(9), updated: minutesAgo(8), state: "done" }), task("s", { session: S, started: minutesAgo(5) })]);
+  assert.equal(late.length, 2, "a command over before the script started is another piece of work");
+  assert.equal(p.link([task("s", { started: minutesAgo(5) }), command("claude-y", { started: minutesAgo(6) })]).length, 2, "a script that names no session is never merged");
+});
+
+test("who a card belongs to: the agent's conversation by its name, or the user", () => {
+  const names = { s1: { name: "recorder-84", project: "Recorder" } };
+  const script = task("a", { session: "s1", source: "Claude Code" });
+  assert.deepEqual(p.whoOf(script, names), { key: "session:s1", title: "recorder-84", subtitle: "Claude Code · Recorder", by: "launched by", name: "recorder-84" });
+  const command = task("b", { session: "s1", source: "Claude Code", auto: true });
+  assert.equal(p.whoOf(command, names).by, "in", "an agent's own work");
+  assert.equal(p.whoOf(task("c", { session: "s9", source: "Codex", project: "api", auto: true })).title, "api", "no name: its project");
+  assert.equal(p.whoOf(task("c", { session: "s9", source: "Codex", project: "api", auto: true })).subtitle, "Codex", "the project is not said twice");
+  assert.deepEqual(p.whoOf(task("d", {})), { key: "you", title: "Run by you", subtitle: "", by: "run by you", name: "" });
+  assert.equal(p.originOf(task("e", { auto: true })), "agent");
+  assert.equal(p.originOf(task("f", {})), "script");
+});
+
+test("a card made from an agent's subagents is the agent's work; one made of a script's workers, a script", () => {
+  const [agents] = p.nest([task("a", { kind: "agent", auto: true, parent: "g", session: "s1", started: minutesAgo(1) })], NOW);
+  assert.equal(p.originOf(agents), "agent");
+  assert.equal(agents.session, "s1", "in its agent's conversation");
+  const [workers] = p.nest([task("w1", { parent: "job", started: minutesAgo(1) })], NOW);
+  assert.equal(p.originOf(workers), "script");
+});
+
+test("an agent's command in the background says so once, in its time", () => {
+  const v = p.view(task("c", { auto: true, background: true, detail: "in the background", started: minutesAgo(25) }), NOW, 10);
+  assert.equal(v.when, "background, 25 min");
+  assert.equal(v.note, "", "not twice");
+});
+
+test("two commands the agent sent together: the script goes with the one in the background", () => {
+  // The real timing of a Claude Code session (2026-12-15): a background job, then a foreground
+  // wait sent in the same answer 785 ms later, and the job's script reporting 35 ms after that.
+  const T = NOW - 60000;
+  const at = (ms) => new Date(T + ms).toISOString();
+  const hook = { auto: true, heartbeat: false, source: "Claude Code", session: "s1" };
+  const cards = p.link([
+    task("claude-job", { ...hook, title: "Run the five steps", background: true, started: at(0), updated: at(0) }),
+    task("claude-wait", { ...hook, title: "Wait for the steps", started: at(785), updated: at(785) }),
+    task("steps", { title: "Five steps", session: "s1", started: at(820), done: 2, total: 5 }),
+  ]);
+  assert.equal(cards.find((c) => c.id === "steps").launch.title, "Run the five steps");
+  assert.deepEqual(cards.map((c) => c.id).sort(), ["claude-wait", "steps"], "the wait keeps its card");
+  // One after the other (the usual case): the latest before the script, background or not.
+  const apart = p.link([
+    task("claude-job", { ...hook, title: "Old background job", background: true, started: at(0) }),
+    task("claude-run", { ...hook, title: "Run the export", started: at(30000) }),
+    task("export", { title: "Export", session: "s1", started: at(30400) }),
+  ]);
+  assert.equal(apart.find((c) => c.id === "export").launch.title, "Run the export");
 });

@@ -2,7 +2,7 @@
   "name": "agent-progress-bar",
   "displayName": "Agent Progress Bar",
   "description": "A progress bar and the time left for the long tasks your AI agents run in the background, in the status bar and in a panel next to the terminal. Work split across runners or subagents shows as one card. Connects to Claude Code, Codex, GitHub Copilot and Gemini CLI; works with any agent, command or script.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "ludwigdinspel",
   "author": "Ludwig Junior Dinspel",
   "license": "MIT",
@@ -51,6 +51,18 @@
         "title": "Notifications",
         "category": "Agent Progress",
         "icon": "$(bell)"
+      },
+      {
+        "command": "agentProgress.openWindow",
+        "title": "Open in New Window",
+        "category": "Agent Progress",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "agentProgress.chooseLayout",
+        "title": "Choose Layout",
+        "category": "Agent Progress",
+        "icon": "$(layout)"
       },
       {
         "command": "agentProgress.notificationsUnread",
@@ -183,34 +195,44 @@
           "group": "navigation@1"
         },
         {
-          "command": "agentProgress.openFolder",
+          "command": "agentProgress.openWindow",
           "when": "view == agentProgress.view",
           "group": "navigation@2"
         },
         {
-          "command": "agentProgress.howItWorks",
+          "command": "agentProgress.openFolder",
           "when": "view == agentProgress.view",
           "group": "navigation@3"
         },
         {
+          "command": "agentProgress.howItWorks",
+          "when": "view == agentProgress.view",
+          "group": "navigation@4"
+        },
+        {
           "command": "agentProgress.besideTerminal",
           "when": "view == agentProgress.view && !agentProgress.besideTerminal",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "agentProgress.ownTab",
           "when": "view == agentProgress.view && agentProgress.besideTerminal",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "agentProgress.connections",
           "when": "view == agentProgress.view",
-          "group": "navigation@5"
+          "group": "navigation@6"
         },
         {
           "command": "agentProgress.openSettings",
           "when": "view == agentProgress.view",
-          "group": "navigation@6"
+          "group": "navigation@7"
+        },
+        {
+          "command": "agentProgress.chooseLayout",
+          "when": "view == agentProgress.view",
+          "group": "1_layout@1"
         }
       ],
       "editor/title": [
@@ -260,6 +282,23 @@
           "default": "",
           "markdownDescription": "Folder watched for progress files. Empty: `~/.agent-progress`."
         },
+        "agentProgress.layout": {
+          "type": "string",
+          "default": "sections",
+          "enum": [
+            "sections",
+            "labels",
+            "tree",
+            "columns"
+          ],
+          "enumDescriptions": [
+            "A heading per agent conversation, its cards under it; your own scripts last.",
+            "The cards side by side, each labeled Agent or Script, with who launched it.",
+            "One block per conversation: its scripts and commands as lines, their parts under them.",
+            "What the agents do on the left, the scripts on the right."
+          ],
+          "markdownDescription": "How the panel lays out the tasks. Also in the `...` menu above the panel: **Choose Layout**."
+        },
         "agentProgress.staleMinutes": {
           "type": "number",
           "default": 10,
@@ -287,7 +326,7 @@
           "type": "number",
           "default": 60,
           "minimum": 10,
-          "markdownDescription": "[Show demo tasks](command:agentProgress.demo): four made-up tasks in the panel for this many seconds, one for each thing it shows (a count with the time left, a percentage, a stalled task, tests split across four runners that end and ring the bell). Nothing is written to the progress folder. Click again to hide them."
+          "markdownDescription": "[Show demo tasks](command:agentProgress.demo): five made-up tasks in the panel for this many seconds, one for each thing it shows (a count with the time left, a percentage, a stalled task, tests split across four runners that end and ring the bell, an agent's own command). Nothing is written to the progress folder. Click again to hide them."
         },
         "agentProgress.deleteFilesAfterHours": {
           "type": "number",

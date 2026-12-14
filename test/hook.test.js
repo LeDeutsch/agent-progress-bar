@@ -186,6 +186,8 @@ test("subagents side by side: a card each in the session's group, their commands
   const timerB = files.get("claude-toolu_01GtU8WPDzzPaR6r42dF3AM2");
   assert.equal(timerA.parent, "claude-toolu_01LyGzSVfTnUrfRE9mtsVwG1", "inside Count A's line");
   assert.equal(timerA.from_agent, "a667cda65ca630fb0");
+  assert.equal(timerA.project, "work", "the folder the agent works in (cwd C:\\work)");
+  assert.equal(countA.project, "work");
   assert.equal(timerB.parent, "claude-toolu_01S8XEQUm9AH42iqhYUMYw68", "inside Count B's line");
   assert.equal(timerA.state, "done");
   assert.equal(timerB.state, "done");

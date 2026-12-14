@@ -89,11 +89,23 @@ function needId(words) {
   return id;
 }
 
+/**
+ * Launched by an agent's command: the agent's session, so the panel shows the task inside that
+ * conversation, merged with the command that launched it. Claude Code gives every command it
+ * runs CLAUDE_CODE_SESSION_ID, and the processes it starts keep it.
+ */
+function launchedBy() {
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!session || !/^[A-Za-z0-9_-]{1,100}$/.test(session)) return {};
+  return { session, source: "Claude Code", project: path.basename(process.cwd()) };
+}
+
 function set(id, fields) {
   const data = { ...read(id), ...fields };
   if (fields.log) data.log = path.resolve(fields.log);
   if (!data.started) data.started = now();
   if (!data.state) data.state = "running";
+  if (!data.session) Object.assign(data, launchedBy());
   data.updated = now();
   write(id, data);
 }
@@ -112,6 +124,7 @@ function run(options, args) {
   const data = { title: options.title || line, started: new Date(startedAt).toISOString(), state: "running", log, detail: "" };
   if (options.unit) data.unit = options.unit;
   if (options.parent) data.parent = options.parent;
+  Object.assign(data, launchedBy());
   const save = () => {
     data.updated = now();
     try {

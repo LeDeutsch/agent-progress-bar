@@ -31,7 +31,15 @@ Open the **Agent Progress** panel (next to the terminal, or click the status bar
 
 ![Two cards: 3 agents, one done and two running, each with the command it runs; screen tests on four runners, each with its bar and count](media/parts.png)
 
-- When the cards do not fit (beside the terminal, a short panel, many tasks), they turn into rows: one line per task with its name, what it is doing, the percentage, the time left and a thin bar. Hover a row (or reach it with the keyboard) for its buttons and the rest of its story, parts included.
+- **Agents and scripts**. A card is either an agent's own work (a command it runs, its subagents) or a **script**, a task that reports its own progress. When an agent's command launches a script, the two are **one card**: the script's progress, with **launched by** and the conversation's name (`recorder-84`), and how long the command has run (`background, 10 min`). Hover the time for the command that launched it.
+- **Layouts**, in the `...` menu above the panel (**Choose Layout**) or the setting `agentProgress.layout`:
+  - **Sections** (the default): a heading per agent conversation, its cards under it, then the scripts you run yourself.
+  - **Labels**: the cards side by side, each labeled **Agent** or **Script**, with who launched it.
+  - **Tree**: one block per conversation, its tasks as lines and their parts under them. The most compact.
+  - **Columns**: what the agents do on the left, the scripts on the right.
+- **All / Agents / Scripts** above the cards filters them, and stays as you left it. A script an agent launched is under Scripts.
+- **Open in New Window**, the button after **Clear Finished Tasks**: the tasks in a window of their own, to keep on a second screen like a dashboard.
+- When the cards do not fit (beside the terminal, a short panel, many tasks), they turn into rows: one line per task with its name, what it is doing, the percentage, the time left and a thin bar, and its parts as small lines under it. Hover a row (or reach it with the keyboard) for its buttons and the rest of its story.
 - **Open log** on a card opens the log the task writes, scrolled to the latest lines: what the agent is doing right now. **Remove** takes a finished, failed or stalled task off the list.
 - The time left follows the speed of the last 3 minutes, so it adjusts when a task speeds up or slows down. Hover it to see where the estimate comes from.
 - A task with no news for 10 minutes is shown as stalled (yellow).
@@ -40,7 +48,7 @@ Open the **Agent Progress** panel (next to the terminal, or click the status bar
 
 ## Try it
 
-In the extension's settings, click **Show demo tasks** (or run **Agent Progress: Show or Hide Demo Tasks** from the Command Palette). Four made-up tasks show in the panel and the status bar for a minute: a build with a count and the time left, a model training with a percentage, a stalled task, and tests spread over four runners, which end after 20 seconds and ring the bell. They live in memory only: nothing is written to the progress folder. Click again to hide them.
+In the extension's settings, click **Show demo tasks** (or run **Agent Progress: Show or Hide Demo Tasks** from the Command Palette). Five made-up tasks show in the panel and the status bar for a minute: a build with a count and the time left, a model training with a percentage, a stalled task, tests spread over four runners, which end after 20 seconds and ring the bell, and a command of a made-up agent, which launched the training and the tests. They live in memory only: nothing is written to the progress folder. Click again to hide them.
 
 From the source folder, `npm run demo` does the same with real progress files for 90 seconds, plus a log, a task with no known progress and a failure.
 
@@ -108,6 +116,8 @@ Write one JSON file per task in `~/.agent-progress/` (on Windows: `C:\Users\<you
 | `updated` | no | Last update (ISO 8601). Default: the file's modification time. |
 | `heartbeat` | no | `false`: the task says nothing while it runs, so no news does not mean it is stuck. |
 | `auto` | no | `true`: found without the task's help (an agent's hook). Shown once it has lasted a while, quick ones never. |
+| `session` | no | The agent's session that launched the task: it then shows in that conversation, merged with the command that launched it. `agent-progress` fills it on its own under Claude Code (from `CLAUDE_CODE_SESSION_ID`, which every command Claude Code runs gets, and the processes it starts keep). A script that writes its file itself adds `"session": process.env.CLAUDE_CODE_SESSION_ID`. |
+| `source`, `project` | no | The agent (`Claude Code`) and the project folder's name, shown when the conversation has no name. |
 | `parts` | no | The task's parts, when one script follows several workers: a list of `{ "label", "done", "total", "percent", "unit", "detail", "state" }`, one line each in the card. |
 | `parent` | no | The id of another task: this one shows as a line in that task's card instead of a card of its own. |
 | `parent_title` | no | The title of a parent that has no file of its own (its card is made from its lines). |
@@ -216,13 +226,14 @@ Click the gear at the top of the **Agent Progress** panel, or press `Ctrl+,` (`C
 | `agentProgress.staleMinutes` | `10` | No update for this long: shown as stalled. |
 | `agentProgress.keepFinishedMinutes` | `2` | How long a finished task stays in the list. |
 | `agentProgress.deleteFilesAfterHours` | `24` | Progress files with no update for this long are deleted. `0`: never. |
+| `agentProgress.layout` | `sections` | How the panel lays out the tasks: `sections`, `labels`, `tree` or `columns`. Also **Choose Layout** in the `...` menu above the panel. |
 | `agentProgress.notify` | `false` | Also a VS Code notification (bottom right) when a task finishes or fails. The bell keeps them either way. |
 | `agentProgress.commandsShowAfterSeconds` | `20` | With an agent connected, a command shows once it has lasted this long. |
 | `agentProgress.demoSeconds` | `60` | How long the demo tasks stay. Its description holds the **Show demo tasks** link. |
 
 ## Privacy
 
-The extension reads the progress folder and the log files the tasks point to. It writes only its two launchers in `~/.agent-progress/bin`, deletes finished task files when you ask it to (and at once the cards of quick agent commands, which never show), edits an agent's instruction file only when you pick it in **Add agent instructions**, and an agent's settings only when you click **Connect** or **Disconnect**. The agents' hook writes one small file per command (and per Claude Code subagent) in the progress folder, with its description and the start of the command line; for a subagent's commands, it reads the note Claude Code keeps about that subagent (`subagents/agent-<id>.meta.json`, next to the session's transcript), never a transcript. For the Connections page, it reads the name and address of the account Claude Code is signed in with from Claude Code's own `~/.claude.json`, and shows the address masked; it remembers how many commands each agent ran today, in VS Code's storage for the extension. It never connects to the network and collects nothing.
+The extension reads the progress folder and the log files the tasks point to. It writes only its two launchers in `~/.agent-progress/bin`, deletes finished task files when you ask it to (and at once the cards of quick agent commands, which never show), edits an agent's instruction file only when you pick it in **Add agent instructions**, and an agent's settings only when you click **Connect** or **Disconnect**. The agents' hook writes one small file per command (and per Claude Code subagent) in the progress folder, with its description and the start of the command line; for a subagent's commands, it reads the note Claude Code keeps about that subagent (`subagents/agent-<id>.meta.json`, next to the session's transcript), never a transcript. For the Connections page, it reads the name and address of the account Claude Code is signed in with from Claude Code's own `~/.claude.json`, and shows the address masked; it remembers how many commands each agent ran today, and the filter above the cards, in VS Code's storage for the extension. To name the conversations, it reads the small note Claude Code keeps for each one running (`~/.claude/sessions/<pid>.json`): only its name and its folder. It never connects to the network and collects nothing.
 
 ## License
 
