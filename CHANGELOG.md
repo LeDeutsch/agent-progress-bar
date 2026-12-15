@@ -7,7 +7,7 @@
 - **All / Agents / Scripts** above the cards, kept from one session to the next.
 - **Open in New Window**, after Clear Finished Tasks: the tasks in a window of their own, like a dashboard.
 - The conversations are named as Claude Code names them (`recorder-84`, from its note in `~/.claude/sessions`), else after their project folder; the hooks now write the folder's name in their cards.
-- As rows (a short panel, beside the terminal), a card's parts stay visible as small lines under it.
+- **Cards stay cards**: with more than fit, the panel scrolls (widen it, or open the window, to see them all); in Sections, the conversations sit side by side while they fit. Rows only for a panel too short for a single card, and there a card's parts stay visible as small lines under it.
 - The demo has a made-up agent's conversation, with a command of its own.
 
 ## 0.4.0

@@ -39,7 +39,7 @@ Open the **Agent Progress** panel (next to the terminal, or click the status bar
   - **Columns**: what the agents do on the left, the scripts on the right.
 - **All / Agents / Scripts** above the cards filters them, and stays as you left it. A script an agent launched is under Scripts.
 - **Open in New Window**, the button after **Clear Finished Tasks**: the tasks in a window of their own, to keep on a second screen like a dashboard.
-- When the cards do not fit (beside the terminal, a short panel, many tasks), they turn into rows: one line per task with its name, what it is doing, the percentage, the time left and a thin bar, and its parts as small lines under it. Hover a row (or reach it with the keyboard) for its buttons and the rest of its story.
+- With more cards than room, the panel scrolls: widen it, or **Open in New Window**, to see them all. In **Sections**, the conversations sit side by side while they fit. Only a panel too short for a single card turns them into rows: one line per task with its name, what it is doing, the percentage, the time left and a thin bar, and its parts as small lines under it. Hover a row (or reach it with the keyboard) for its buttons and the rest of its story.
 - **Open log** on a card opens the log the task writes, scrolled to the latest lines: what the agent is doing right now. **Remove** takes a finished, failed or stalled task off the list.
 - The time left follows the speed of the last 3 minutes, so it adjusts when a task speeds up or slows down. Hover it to see where the estimate comes from.
 - A task with no news for 10 minutes is shown as stalled (yellow).

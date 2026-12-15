@@ -64,7 +64,7 @@ Click **Add agent instructions** in the empty panel, or run **Agent Progress: Ad
 
 A card is an agent's own work (a command, its subagents) or a script that reports its own progress. A script an agent's command launched is one card with that command: **launched by** and the conversation's name. **Choose Layout** in the `...` menu above the panel lays them out by conversation (**Sections**, the default), side by side with a label (**Labels**), as a **Tree**, or in two **Columns**; **All / Agents / Scripts** filters them. **Open in New Window**, at the top of the panel, puts the tasks in a window of their own.
 
-A finished card leaves the list after 2 minutes: the line at its bottom empties until then. The bell at the top of the panel keeps every task that ended since the window opened; it gets a dot while some wait to be read. When the cards do not fit (beside the terminal, a short panel), they turn into one line per task: hover a line for its buttons and details.
+A finished card leaves the list after 2 minutes: the line at its bottom empties until then. The bell at the top of the panel keeps every task that ended since the window opened; it gets a dot while some wait to be read. With more cards than room, the panel scrolls; widen it or open it in its own window to see them all. Only a panel too short for a single card shows one line per task: hover a line for its buttons and details.
 
 Hover the time left to see how it is estimated. **Remove** takes a finished, failed or stuck task off the list. The status bar shows the oldest running task, and `(+2)` when others run too.
 
