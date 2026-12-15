@@ -33,7 +33,62 @@ agent-progress done export
 
 Use `agent-progress fail export --detail "disk full"` if it goes wrong. `set` keeps everything you do not repeat, so after the first line, `--done` is enough.
 
-A script can also write the file itself: see the README for the format.
+### In Python or Node
+
+A script can also write its progress file itself: no command to call, nothing to install. Copy the `progress` function, then call it where the script knows how far it is, usually in its main loop. If writing fails, the script goes on: the next update will do.
+
+Python:
+
+```python
+import json, os, pathlib, time
+
+FILE = pathlib.Path(os.environ.get("AGENT_PROGRESS_DIR") or pathlib.Path.home() / ".agent-progress") / "export.json"
+STARTED = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+def progress(**fields):
+    try:
+        FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"title": "Export images", "started": STARTED,
+                                   "session": os.environ.get("CLAUDE_CODE_SESSION_ID"), **fields}))
+        os.replace(tmp, FILE)
+    except OSError:
+        pass  # a missed update is fine: the next one comes
+
+progress(done=0, total=len(images), unit="images")
+for i, image in enumerate(images):
+    ...  # the real work
+    progress(done=i + 1, total=len(images), unit="images", detail=image)
+progress(done=len(images), total=len(images), unit="images", state="done")
+```
+
+Node:
+
+```js
+const fs = require("fs"), os = require("os"), path = require("path");
+
+const file = path.join(process.env.AGENT_PROGRESS_DIR || path.join(os.homedir(), ".agent-progress"), "export.json");
+const started = new Date().toISOString();
+
+function progress(fields) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ title: "Export images", started, session: process.env.CLAUDE_CODE_SESSION_ID, ...fields }));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch {
+    // A missed update is fine: the next one comes.
+  }
+}
+
+progress({ done: 0, total: images.length, unit: "images" });
+images.forEach((image, i) => {
+  // ... the real work
+  progress({ done: i + 1, total: images.length, unit: "images", detail: image });
+});
+progress({ done: images.length, total: images.length, unit: "images", state: "done" });
+```
+
+The file name (`export.json`) is the task's id: one per task. `session` lets an agent's command that launches the script show with it, as one card; run by hand, it is left empty. On failure, write `state: "failed"` with a `detail`. With runners, add `parts`: one `{ "label": "runner 1", "done": 3, "total": 12 }` each.
 
 ## Work in parts
 

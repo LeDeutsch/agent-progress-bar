@@ -144,36 +144,60 @@ When the task ends, set `"state": "done"` (or `"failed"`). A finished task leave
 
 ### Examples
 
+Copy the `progress` function, then call it where the script knows how far it is, usually in its main loop. Nothing to install. If a write fails (the extension reading the file at that moment), the script goes on: the next update will do. `session` lets the agent's command that launches the script show with it, as one card; run by hand, it is left empty.
+
 Python:
 
 ```python
-import json, os, time
-from pathlib import Path
+import json, os, pathlib, time
 
-folder = Path.home() / ".agent-progress"
-folder.mkdir(exist_ok=True)
-started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+FILE = pathlib.Path(os.environ.get("AGENT_PROGRESS_DIR") or pathlib.Path.home() / ".agent-progress") / "export.json"
+STARTED = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
-def report(done, total, state="running"):
-    tmp = folder / "my-task.json.tmp"
-    tmp.write_text(json.dumps({"title": "My task", "done": done, "total": total,
-                               "started": started, "state": state}))
-    os.replace(tmp, folder / "my-task.json")
+def progress(**fields):
+    try:
+        FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"title": "Export images", "started": STARTED,
+                                   "session": os.environ.get("CLAUDE_CODE_SESSION_ID"), **fields}))
+        os.replace(tmp, FILE)
+    except OSError:
+        pass  # a missed update is fine: the next one comes
+
+progress(done=0, total=len(images), unit="images")
+for i, image in enumerate(images):
+    ...  # the real work
+    progress(done=i + 1, total=len(images), unit="images", detail=image)
+progress(done=len(images), total=len(images), unit="images", state="done")
 ```
 
 Node:
 
 ```js
 const fs = require("fs"), os = require("os"), path = require("path");
-const folder = path.join(os.homedir(), ".agent-progress");
-fs.mkdirSync(folder, { recursive: true });
+
+const file = path.join(process.env.AGENT_PROGRESS_DIR || path.join(os.homedir(), ".agent-progress"), "export.json");
 const started = new Date().toISOString();
-function report(done, total, state = "running") {
-  const file = path.join(folder, "my-task.json");
-  fs.writeFileSync(file + ".tmp", JSON.stringify({ title: "My task", done, total, started, state }));
-  fs.renameSync(file + ".tmp", file);
+
+function progress(fields) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ title: "Export images", started, session: process.env.CLAUDE_CODE_SESSION_ID, ...fields }));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch {
+    // A missed update is fine: the next one comes.
+  }
 }
+
+progress({ done: 0, total: images.length, unit: "images" });
+images.forEach((image, i) => {
+  // ... the real work
+  progress({ done: i + 1, total: images.length, unit: "images", detail: image });
+});
+progress({ done: images.length, total: images.length, unit: "images", state: "done" });
 ```
+
+The same examples are in **How it works**, the guide the **?** button above the panel opens.
 
 ### Telling an AI agent
 
