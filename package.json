@@ -2,7 +2,7 @@
   "name": "agent-progress-bar",
   "displayName": "Agent Progress Bar",
   "description": "A progress bar and the time left for the long tasks your AI agents run in the background, in the status bar and in a panel next to the terminal. Work split across runners or subagents shows as one card. Connects to Claude Code, Codex, GitHub Copilot and Gemini CLI; works with any agent, command or script.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "ludwigdinspel",
   "author": "Ludwig Junior Dinspel",
   "license": "MIT",
@@ -322,6 +322,11 @@
           "default": false,
           "description": "Also show a VS Code notification (bottom right) when a task finishes or fails. Either way, the bell at the top of the panel keeps the tasks that ended in this window."
         },
+        "agentProgress.screen": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show the tasks on a **Corsair Xeneon Edge**, with the iCUE widget of this project (see the README). The widget reads them from this computer only (`localhost:47615`); nothing leaves it."
+        },
         "agentProgress.demoSeconds": {
           "type": "number",
           "default": 60,
@@ -340,6 +345,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "demo": "node examples/demo.js",
+    "widget": "npx --yes icuewidget-cli@0.5.2 package widget -o AgentProgress.icuewidget",
     "package": "npx --yes @vscode/vsce@3.2.1 package"
   }
 }

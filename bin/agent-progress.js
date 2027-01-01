@@ -9,6 +9,7 @@ const os = require("os");
 const path = require("path");
 const cli = require("../lib/cli");
 const hookLib = require("../lib/hook");
+const { turnId, onTurn } = require("../lib/turns");
 const { formatDuration } = require("../lib/progress");
 
 const HELP = `agent-progress: show a task in the Agent Progress Bar extension.
@@ -59,8 +60,12 @@ function pause(ms) {
 
 /** Writes the progress file in one go: a temporary file, then a rename over the old one. */
 function write(id, data) {
-  fs.mkdirSync(folder(), { recursive: true });
-  const file = fileOf(id);
+  writeFile(fileOf(id), data);
+}
+
+/** Writes a JSON file in one go, trying the rename again while Windows refuses it. */
+function writeFile(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 1));
   for (let attempt = 0; ; attempt += 1) {
@@ -233,6 +238,56 @@ function agentMeta(event, agentId) {
   return null;
 }
 
+/** A turn with no news for this long is forgotten (its conversation closed without a word). */
+const TURN_DAYS = 2;
+
+/** A file's text, or "" when it is not there. */
+function textOf(file) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Keeps where a Claude Code conversation is (lib/turns.js) in `turns/<session>.json`. The hooks
+ * run side by side (the end of a batch and the end of the answer come together): when another
+ * event wrote the file while this one was working it out, it is worked out again from what that
+ * one wrote, so a late "working" never covers a "done".
+ */
+function turn(event) {
+  const id = turnId(event.session_id);
+  if (!id) return;
+  const dir = path.join(folder(), "turns");
+  const file = path.join(dir, `${id}.json`);
+  const now = new Date();
+  try {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const text = textOf(file);
+      let before = null;
+      try {
+        before = text ? JSON.parse(text) : null;
+      } catch {
+        // Half-written by another event: read as new.
+      }
+      const after = onTurn(event, now, before);
+      if (after === undefined) return;
+      if (textOf(file) !== text) continue;
+      if (after === null) return fs.rmSync(file, { force: true });
+      writeFile(file, after);
+      break;
+    }
+    if (event.hook_event_name !== "UserPromptSubmit") return;
+    for (const name of fs.readdirSync(dir)) {
+      const other = path.join(dir, name);
+      if (Date.now() - fs.statSync(other).mtimeMs > TURN_DAYS * 86400000) fs.rmSync(other, { force: true });
+    }
+  } catch {
+    // Locked: the next event will do.
+  }
+}
+
 /**
  * An AI coding tool's hook event on stdin: `agent-progress hook [claude|codex|copilot|gemini]
  * [event]` (lib/hook.js says what it writes; the event name is given when the tool leaves it out
@@ -249,6 +304,9 @@ function hook(tool, eventName) {
   }
   const agent = hookLib.AGENTS[tool];
   if (!agent) return;
+  if (tool === "claude") turn(event);
+  // An event that no card follows (a turn's start or end, a batch, a question): no need to read them.
+  if (!hookLib.normalize(tool, event, eventName)) return;
   const existing = [];
   try {
     for (const name of fs.readdirSync(folder())) {

@@ -109,5 +109,5 @@ test("a Connections row per tool: the account for Claude Code only, the step lef
   const old = agents.rowOf(agent("claude"), { ...base, state: "outdated" });
   assert.equal(old.state, "outdated");
   assert.equal(old.hooks, true, "still connected: where its hooks are");
-  assert.equal(old.todo, "Update the hooks to show its subagents");
+  assert.equal(old.todo, "Update the hooks to show when it is done or waits for you");
 });

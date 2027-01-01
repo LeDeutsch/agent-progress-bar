@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- **On a Corsair Xeneon Edge**: an iCUE widget (`widget/`) shows the tasks on that screen, with what ended kept in sight. Off by default: `agentProgress.screen`. The extension then answers on `localhost:47615`, to programs of this computer only; what it turns away is written in the **Agent Progress** output.
+- **An agent's turns**: the widget shows each conversation as working, waiting for you, done, or stopped after Esc (from Claude Code's hooks). This needs new hooks: **Update Claude Code's hooks** in the empty panel. One hook call per batch of tools, not one per tool; a refused permission ends the wait too.
+
 ## 0.5.0
 
 - **Agents and scripts told apart**: a card is an agent's own work (a command it runs, its subagents) or a script that reports its own progress. A script launched by an agent's command and that command are now **one card**: the script's progress, **launched by** and the conversation's name, and how long the command has run (`background, 10 min`). They are matched by the agent's session: Claude Code gives every command it runs `CLAUDE_CODE_SESSION_ID`, the processes it starts keep it, and `agent-progress` writes it in the task's file on its own (a script that writes its file itself adds `"session"`). Of two commands the agent sent together, the script goes with the one in the background.

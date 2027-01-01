@@ -1,0 +1,4 @@
+{
+  "en": { "translation": { "Agent Progress": "Agent Progress", "Display": "Display", "Style": "Style", "Keep finished for": "Keep finished for", "Commands and scripts": "Commands and scripts", "Text Color": "Text Color", "Background": "Background", "Transparency": "Background opacity" } },
+  "fr": { "translation": { "Agent Progress": "Agent Progress", "Display": "Affichage", "Style": "Style", "Keep finished for": "Garder les terminés", "Commands and scripts": "Commandes et scripts", "Text Color": "Couleur du texte", "Background": "Fond", "Transparency": "Opacité du fond" } }
+}

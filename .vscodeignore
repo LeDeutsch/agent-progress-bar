@@ -4,3 +4,5 @@ test/**
 .gitignore
 node_modules/**
 examples/**
+widget/**
+*.icuewidget

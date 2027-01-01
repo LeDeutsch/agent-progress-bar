@@ -1,0 +1,39 @@
+:root { --text: #f2f4f7; --back: #0b0d10; --back-opacity: 1; --blue: #4ea1ff; --green: #2fbf71; --amber: #ffb020; --red: #ff5a52; --grey: #8b94a1; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; color: var(--text); font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; user-select: none; }
+#background { position: fixed; inset: 0; background: var(--back); opacity: var(--back-opacity); }
+#grid { position: relative; display: grid; gap: 12px; width: 100%; height: 100%; padding: 12px; }
+.empty #grid { display: none; }
+#message { display: none; }
+.empty #message { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 10px; height: 100%; padding: 0 6vw; }
+#message h1 { font-size: 44px; font-weight: 600; }
+#message p { font-size: 26px; opacity: .7; }
+
+.tile { --tone: var(--blue); display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 4); min-width: 0; min-height: 0; overflow: hidden; padding: calc(var(--u) * 7) calc(var(--u) * 10); border-radius: 16px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tile header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-size: calc(var(--u) * 13); white-space: nowrap; }
+.state { color: var(--tone); font-weight: 700; }
+.time { opacity: .75; font-variant-numeric: tabular-nums; }
+.tile h2 { flex-shrink: 0; overflow: hidden; font-size: calc(var(--u) * 17); font-weight: 600; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.tile p { flex-shrink: 0; overflow: hidden; font-size: calc(var(--u) * 11.5); line-height: 1.3; opacity: .75; text-overflow: ellipsis; white-space: nowrap; }
+.tile footer { display: flex; align-items: center; gap: calc(var(--u) * 6); }
+.track { flex: 1; height: calc(var(--u) * 6); overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+.fill { height: 100%; border-radius: 99px; background: var(--tone); }
+.percent { font-size: calc(var(--u) * 13); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile ul { list-style: none; font-size: calc(var(--u) * 8); line-height: 1.5; }
+.tile li { display: flex; justify-content: space-between; gap: 16px; }
+.tile li.done { opacity: .55; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.right { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+.stalled { --tone: var(--amber); }
+/* What needs a look fills its tile: it reads from the corner of the eye. */
+.waiting, .done, .failed { color: #08110c; background: var(--tone); }
+.waiting { --tone: var(--amber); }
+.done { --tone: var(--green); }
+.failed { --tone: var(--red); }
+.waiting .state, .done .state, .failed .state { color: inherit; }
+.waiting p, .done p, .failed p, .waiting .time, .done .time, .failed .time { opacity: .85; }
+.ended, .stopped { --tone: var(--grey); }
+.rest { align-items: center; font-size: calc(var(--u) * 17); opacity: .75; }
+li.done, li.failed { color: inherit; background: none; }
+.fresh { outline: 5px solid var(--text); outline-offset: -5px; }

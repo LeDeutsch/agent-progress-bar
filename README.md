@@ -234,11 +234,21 @@ Not supported for now: **Cursor** (its hook before a command must answer "allow"
 
 The account button at the top of the panel opens the **Connections** page (click it again, or the arrow, to go back to the tasks). One row per tool on your computer: Claude Code's shows the account it is signed in with (its name and the address, masked: `al•••@example.com`); each connected tool shows how many commands it ran today and how many lasted long enough to show, the last one, where its hooks are (click to open the file), and what is left to do in the tool itself. **Disconnect** takes the hooks out, shown side by side first like Connect. A row lays itself out for the room it has: in a narrow panel, one short line with **Show more** for the rest; in a wide one, all the details on one line.
 
-To add Claude Code's hooks by hand (if your settings file has comments, the extension leaves it alone), put this in the `hooks` of `~/.claude/settings.json`, once for each of `PreToolUse`, `PostToolUse`, `PostToolUseFailure` (with `"matcher": "Bash|PowerShell|Agent"`) and `Stop`, `SubagentStop`, `SessionEnd` (without a matcher). For the other tools, the extension's own `agent-progress hook codex`, `hook copilot <event>` and `hook gemini` read their events the same way.
+To add Claude Code's hooks by hand (if your settings file has comments, the extension leaves it alone), put this in the `hooks` of `~/.claude/settings.json`, once for each of `PreToolUse`, `PostToolUse`, `PostToolUseFailure` (with `"matcher": "Bash|PowerShell|Agent"`), `PreToolUse` again (with `"matcher": "AskUserQuestion|ExitPlanMode"`) and `Stop`, `SubagentStop`, `SessionEnd`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `StopFailure`, `PostToolBatch`, `Interrupt` (without a matcher). The last ones only serve the companion screen below. For the other tools, the extension's own `agent-progress hook codex`, `hook copilot <event>` and `hook gemini` read their events the same way.
 
 ```json
 { "matcher": "Bash|PowerShell|Agent", "hooks": [{ "type": "command", "command": "\"$HOME/.agent-progress/bin/agent-progress\" hook", "async": true, "timeout": 30 }] }
 ```
+
+## On a Corsair Xeneon Edge
+
+The iCUE widget in `widget/` shows the tasks on the Xeneon Edge, so VS Code can stay out of sight: each agent conversation (**working**, **your turn** when it asks something, **done**, **stopped** after Esc), then the running tasks with their bar and time left. What ends lights up, and stays until you tap it (or 30 minutes, a setting of the widget). In English or French, after iCUE's language. The conversations' turns come from Claude Code's hooks (Claude Code 2.1.335 or later); the other agents' long commands show as tasks.
+
+1. Turn on `agentProgress.screen` in the extension's settings.
+2. Double-click `AgentProgress.icuewidget` (from the release, or `npm run widget`), accept its one permission (`localhost`, port 47615), and add it to the Xeneon Edge in iCUE. It needs iCUE 5.54 or later.
+3. Connected to Claude Code with an earlier version? Click **Update Claude Code's hooks** in the empty panel: the new ones tell when it is done or waits for you.
+
+To try it, run **Agent Progress: Show or Hide Demo Tasks**. The widget shows something only while VS Code is open. One limit: after you allow a long command, the conversation stays on **your turn** until that command ends (no event tells that you allowed it). If the widget says VS Code is not connected while the setting is on, look in VS Code's **Output** view, **Agent Progress**: every request the extension turned away is written there.
 
 ## Settings
 
@@ -251,13 +261,14 @@ Click the gear at the top of the **Agent Progress** panel, or press `Ctrl+,` (`C
 | `agentProgress.keepFinishedMinutes` | `2` | How long a finished task stays in the list. |
 | `agentProgress.deleteFilesAfterHours` | `24` | Progress files with no update for this long are deleted. `0`: never. |
 | `agentProgress.layout` | `sections` | How the panel lays out the tasks: `sections`, `labels`, `tree` or `columns`. Also **Choose Layout** in the `...` menu above the panel. |
+| `agentProgress.screen` | `false` | Serve the tasks to the companion screen's widget (Xeneon Edge), on `localhost:47615`, to this computer only. |
 | `agentProgress.notify` | `false` | Also a VS Code notification (bottom right) when a task finishes or fails. The bell keeps them either way. |
 | `agentProgress.commandsShowAfterSeconds` | `20` | With an agent connected, a command shows once it has lasted this long. |
 | `agentProgress.demoSeconds` | `60` | How long the demo tasks stay. Its description holds the **Show demo tasks** link. |
 
 ## Privacy
 
-The extension reads the progress folder and the log files the tasks point to. It writes only its two launchers in `~/.agent-progress/bin`, deletes finished task files when you ask it to (and at once the cards of quick agent commands, which never show), edits an agent's instruction file only when you pick it in **Add agent instructions**, and an agent's settings only when you click **Connect** or **Disconnect**. The agents' hook writes one small file per command (and per Claude Code subagent) in the progress folder, with its description and the start of the command line; for a subagent's commands, it reads the note Claude Code keeps about that subagent (`subagents/agent-<id>.meta.json`, next to the session's transcript), never a transcript. For the Connections page, it reads the name and address of the account Claude Code is signed in with from Claude Code's own `~/.claude.json`, and shows the address masked; it remembers how many commands each agent ran today, and the filter above the cards, in VS Code's storage for the extension. To name the conversations, it reads the small note Claude Code keeps for each one running (`~/.claude/sessions/<pid>.json`): only its name and its folder. It never connects to the network and collects nothing.
+The extension reads the progress folder and the log files the tasks point to. It writes only its two launchers in `~/.agent-progress/bin`, deletes finished task files when you ask it to (and at once the cards of quick agent commands, which never show), edits an agent's instruction file only when you pick it in **Add agent instructions**, and an agent's settings only when you click **Connect** or **Disconnect**. The agents' hook writes one small file per command (and per Claude Code subagent) in the progress folder, with its description and the start of the command line; for a subagent's commands, it reads the note Claude Code keeps about that subagent (`subagents/agent-<id>.meta.json`, next to the session's transcript), never a transcript. For the Connections page, it reads the name and address of the account Claude Code is signed in with from Claude Code's own `~/.claude.json`, and shows the address masked; it remembers how many commands each agent ran today, and the filter above the cards, in VS Code's storage for the extension. To name the conversations, it reads the small note Claude Code keeps for each one running (`~/.claude/sessions/<pid>.json`): only its name and its folder. It keeps, per Claude Code conversation, whether it is working, waiting, done or stopped (`~/.agent-progress/turns`), never what you or Claude wrote. It never connects to the network and collects nothing. With `agentProgress.screen` on (off by default), it answers on `localhost:47615`, to programs of this computer only: the titles, details and progress of the tasks, no command line and no log. Ordinary web pages are refused.
 
 ## License
 

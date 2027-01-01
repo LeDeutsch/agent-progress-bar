@@ -1,7 +1,8 @@
 "use strict";
 // Agent Progress Bar: watches a folder of small JSON files written by long background tasks
 // (run by an AI agent, a script...) and shows their progress and time left in the status bar, with
-// a panel of progress cards next to the terminal. Reads local files only; never touches the network.
+// a panel of progress cards next to the terminal. Reads local files only; never touches the
+// network (the companion screen, off by default, answers on this computer only: lib/screen.js).
 
 const vscode = require("vscode");
 const fs = require("fs");
@@ -13,6 +14,7 @@ const setup = require("./lib/setup");
 const claude = require("./lib/claude");
 const agents = require("./lib/agents");
 const demo = require("./lib/demo");
+const screenLib = require("./lib/screen");
 const { AGENTS: hookAgents } = require("./lib/hook");
 
 const REFRESH_MS = 1000;
@@ -226,6 +228,7 @@ function refresh() {
   const tasks = [...readTasks(now), ...demoNow(now)];
   lastCards = new Map(tasks.map((task) => [task.id, task]));
   notifyEnds(tasks, now);
+  refreshScreen(tasks, now);
   // Looking at the list reads it.
   if (page === "notifications" && view && view.visible && unread > 0) {
     unread = 0;
@@ -276,6 +279,46 @@ function refresh() {
   }
   // The window shows the tasks only: the bell, the connections and the questions stay in the panel.
   if (windowOpen) dashboard.webview.postMessage({ ...cards, page: "tasks", window: true, confirm: null, agents: [], connectButton: null, connectedText: "" });
+}
+
+/** The companion screen's server and what it shows (null while the setting is off). */
+let screen = null;
+
+/** The Output channel "Agent Progress": what went wrong with the companion screen, for a look. */
+let output = null;
+function log(line) {
+  if (!output) output = vscode.window.createOutputChannel("Agent Progress");
+  output.appendLine(`${new Date().toLocaleTimeString()} ${line}`);
+}
+
+/** Starts or stops the companion screen with its setting, and hands it the tasks. */
+function refreshScreen(tasks, now) {
+  const on = vscode.workspace.getConfiguration("agentProgress").get("screen", false);
+  if (!on) return stopScreen();
+  if (!screen) {
+    const board = new screenLib.Board();
+    // Each kind of refusal once: enough to tell why the widget stays empty, without a flood.
+    const refused = new Set();
+    screen = {
+      board,
+      ...screenLib.serve(() => board.read(), {
+        onError: (error) => log(`Companion screen: ${error.message}`),
+        onRefused: ({ host, origin }) => {
+          const key = `${host} ${origin}`;
+          if (refused.has(key)) return;
+          refused.add(key);
+          log(`Companion screen: refused a request from origin "${origin || "none"}" to host "${host}"`);
+        },
+      }),
+    };
+  }
+  const names = readSessionNames();
+  screen.board.update(tasks, screenLib.readTurns(settings().folder, names), { now, staleMinutes: settings().staleMinutes, names });
+}
+
+function stopScreen() {
+  if (screen) screen.stop();
+  screen = null;
 }
 
 /** The panel in a window of its own, beside the editor: a dashboard (null until opened). */
@@ -757,7 +800,7 @@ async function connectAgent(id) {
       title: `${agent.label}: now / updated`,
       question: `${agents.updateNote(agent)}?`,
       ok: "Update",
-      doneText: `${agent.name}'s hooks updated.${agent.id === "claude" ? " Its subagents show here from now on." : ""}`,
+      doneText: `${agent.name}'s hooks updated.${agent.id === "claude" ? " When it is done or waits for you shows on the companion screen." : ""}`,
       same: `${agent.name}'s hooks are up to date.`,
     });
     return;
@@ -1025,6 +1068,8 @@ function activate(context) {
 
 function deactivate() {
   if (timer) clearInterval(timer);
+  stopScreen();
+  if (output) output.dispose();
 }
 
 module.exports = { activate, deactivate };

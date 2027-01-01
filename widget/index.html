@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tr('Agent Progress')</title>
+  <link rel="icon" type="image/svg+xml" href="resources/icon.svg" />
+  <meta name="x-icue-property" content="keepMinutes" data-label="tr('Keep finished for')" data-type="slider" data-default="30" data-min="1" data-max="60" data-step="1" data-unit-label="' min'" />
+  <meta name="x-icue-property" content="showTasks" data-label="tr('Commands and scripts')" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="textColor" data-label="tr('Text Color')" data-type="color" data-default="'#f2f4f7'" />
+  <meta name="x-icue-property" content="backgroundColor" data-label="tr('Background')" data-type="color" data-default="'#0b0d10'" />
+  <meta name="x-icue-property" content="transparency" data-label="tr('Transparency')" data-type="slider" data-default="100" data-min="0" data-max="100" data-step="1" data-unit-label="'%'" />
+  <script type="application/json" id="x-icue-groups">
+  [
+    { "title": "tr('Display')", "properties": ["keepMinutes", "showTasks"] },
+    { "title": "tr('Style')", "properties": ["textColor", "backgroundColor", "transparency"] }
+  ]
+  </script>
+  <link rel="stylesheet" type="text/css" href="styles.css" />
+</head>
+<body>
+  <div id="background"></div>
+  <main id="grid"></main>
+  <section id="message"><h1></h1><p></p></section>
+  <script>
+    "use strict";
+    const SOURCE = "http://localhost:47615/tasks";
+    const FR = {
+      working: "Travaille", waiting: "Réponse attendue", done: "Terminé", failed: "Échec", stopped: "Arrêté", running: "En cours", stalled: "Sans nouvelles", ended: "Fini",
+      left: (t) => `reste ${t}`, ago: (t) => `il y a ${t}`, more: (n) => `+ ${n} autres`,
+      answer: "L'agent attend une réponse", answered: "L'agent a fini de répondre", error: "Une erreur a arrêté la réponse", interrupted: "Réponse interrompue",
+      background: (n) => `Réponse finie, ${n} tâche${n > 1 ? "s" : ""} en fond`,
+      idle: "Rien en cours", idleText: "Les agents et les scripts s'afficheront ici.",
+      offline: "VS Code n'est pas connecté", offlineText: "VS Code fermé, ou le réglage agentProgress.screen désactivé.",
+    };
+    const EN = {
+      working: "Working", waiting: "Your turn", done: "Done", failed: "Failed", stopped: "Stopped", running: "Running", stalled: "No news", ended: "Ended",
+      left: (t) => `${t} left`, ago: (t) => `${t} ago`, more: (n) => `+ ${n} more`,
+      answer: "The agent needs an answer", answered: "The agent finished answering", error: "An error stopped the answer", interrupted: "Answer interrupted",
+      background: (n) => `Answered, ${n} background task${n > 1 ? "s" : ""} running`,
+      idle: "Nothing running", idleText: "Agents and scripts will show here.",
+      offline: "VS Code is not connected", offlineText: "VS Code is closed, or the setting agentProgress.screen is off.",
+    };
+    const ORDER = { waiting: 0, failed: 1, done: 2, stopped: 2, ended: 2, working: 3, running: 4, stalled: 5 };
+    const OVER = ["done", "failed", "stopped", "ended"];
+    const FRESH_MS = 15000;
+    let text = EN;
+    let data = null;
+    let misses = 0;
+
+    /** iCUE gives the settings as globals, sometimes local to its own function. */
+    function setting(name, fallback) {
+      try {
+        const value = Function(`return typeof ${name} !== "undefined" ? ${name} : undefined`)();
+        return value === undefined || value === null || value === "" ? fallback : value;
+      } catch { return fallback; }
+    }
+
+    /** What was tapped away, kept when iCUE restarts if it can be. */
+    let hidden = [];
+    try { hidden = JSON.parse(localStorage.getItem("agent-progress-hidden")) || []; } catch { /* kept in memory */ }
+    const keyOf = (item) => `${item.id}@${item.started}@${item.kind}`;
+    function hide(item) {
+      if (item.kind === "running") return;
+      hidden = [...hidden.slice(-99), keyOf(item)];
+      try { localStorage.setItem("agent-progress-hidden", JSON.stringify(hidden)); } catch { /* kept in memory */ }
+      render();
+    }
+
+    function duration(ms) {
+      const s = Math.max(0, Math.round(ms / 1000));
+      if (s < 60) return `${s} s`;
+      const m = Math.round(s / 60);
+      return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+    }
+
+    function items(now) {
+      const turns = data.turns.map((t) => ({
+        ...t, kind: t.state, turn: true, percent: null, parts: [], moreParts: 0,
+        detail: t.state === "waiting" ? text.answer : t.state === "failed" ? text.error : t.state === "stopped" ? text.interrupted : t.state === "done" ? (t.background ? text.background(t.background) : text.answered) : t.project !== t.title ? t.project : "",
+      }));
+      const tasks = setting("showTasks", true) ? data.tasks.map((t) => ({ ...t, detail: [t.count, t.detail, t.who].filter(Boolean).join(" · ") })) : [];
+      const keep = Number(setting("keepMinutes", 30)) * 60000;
+      return [...turns, ...tasks]
+        .filter((i) => !hidden.includes(keyOf(i)) && !(OVER.includes(i.kind) && now - i.updated > keep))
+        .sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || (OVER.includes(a.kind) ? b.updated - a.updated : a.started - b.started));
+    }
+
+    function timeOf(item, now) {
+      if (OVER.includes(item.kind)) return text.ago(duration(now - item.updated));
+      if (item.kind === "stalled" || item.kind === "waiting") return duration(now - item.updated);
+      if (item.left !== null && item.left !== undefined) return text.left(duration(item.left * 1000));
+      return item.started ? duration(now - item.started) : "";
+    }
+
+    function el(tag, className, content) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (content !== undefined) node.textContent = content;
+      return node;
+    }
+
+    function bar(percent) {
+      const track = el("div", "track");
+      const fill = el("div", "fill");
+      fill.style.width = `${percent}%`;
+      track.append(fill);
+      return track;
+    }
+
+    /** The grid that gives `count` tiles the most room. */
+    function gridFor(count, width, height) {
+      let best = { cols: 1, rows: count, size: 0 };
+      for (let cols = 1; cols <= count; cols++) {
+        const rows = Math.ceil(count / cols);
+        const size = Math.min(width / cols / 2.5, height / rows);
+        if (size > best.size) best = { cols, rows, size };
+      }
+      return best;
+    }
+
+    function tile(item, now, roomForParts) {
+      const node = el("article", `tile ${item.kind}${OVER.includes(item.kind) && now - item.updated < FRESH_MS ? " fresh" : ""}`);
+      const head = el("header", "");
+      head.append(el("span", "state", text[item.kind]), el("span", "time", timeOf(item, now)));
+      node.append(head, el("h2", "", item.title));
+      if (roomForParts && item.parts.length) {
+        const list = el("ul", "");
+        for (const part of item.parts.slice(0, 4)) {
+          const line = el("li", part.kind);
+          line.append(el("span", "name", part.title), el("span", "right", part.right));
+          list.append(line);
+        }
+        node.append(list);
+      } else if (item.detail) node.append(el("p", "", item.detail));
+      if (item.percent !== null && !OVER.includes(item.kind)) {
+        const foot = el("footer", "");
+        foot.append(bar(item.percent), el("span", "percent", `${item.percent}%`));
+        node.append(foot);
+      }
+      node.addEventListener("click", () => hide(item));
+      return node;
+    }
+
+    function message(title, body) {
+      document.querySelector("#message h1").textContent = title;
+      document.querySelector("#message p").textContent = body;
+      document.body.classList.add("empty");
+    }
+
+    function render() {
+      const offline = misses >= 3 || !data;
+      if (offline) return misses >= 3 ? message(text.offline, text.offlineText) : undefined;
+      const now = Date.now();
+      const all = items(now);
+      if (!all.length) return message(text.idle, text.idleText);
+      document.body.classList.remove("empty");
+      const grid = document.getElementById("grid");
+      const width = innerWidth, height = innerHeight;
+      // Never smaller than what reads from a chair: the rest is counted.
+      const most = Math.max(1, Math.floor(width / 380)) * Math.max(1, Math.floor(height / 160));
+      const shown = all.length > most ? all.slice(0, most - 1) : all;
+      const { cols, rows, size } = gridFor(shown.length + (all.length > most ? 1 : 0), width, height);
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      grid.style.setProperty("--u", `${Math.min(size, 340) / 100}px`);
+      const nodes = shown.map((item) => tile(item, now, size >= 300));
+      if (all.length > most) nodes.push(el("article", "tile rest", text.more(all.length - shown.length)));
+      grid.replaceChildren(...nodes);
+    }
+
+    async function poll() {
+      try {
+        const answer = await fetch(SOURCE, { cache: "no-store", signal: AbortSignal.timeout(2000) });
+        if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+        data = await answer.json();
+        misses = 0;
+      } catch {
+        misses += 1;
+      }
+      render();
+      setTimeout(poll, 1000);
+    }
+
+    function applySettings() {
+      const language = typeof iCUE !== "undefined" && iCUE.iCUELanguage ? iCUE.iCUELanguage : navigator.language;
+      text = /^fr/i.test(language) ? FR : EN;
+      const style = document.documentElement.style;
+      style.setProperty("--text", setting("textColor", "#f2f4f7"));
+      style.setProperty("--back", setting("backgroundColor", "#0b0d10"));
+      style.setProperty("--back-opacity", Number(setting("transparency", 100)) / 100);
+      render();
+    }
+
+    // On window: iCUE must find it.
+    window.icueEvents = { onDataUpdated: applySettings, onICUEInitialized: applySettings };
+    addEventListener("resize", render);
+    applySettings();
+    poll();
+  </script>
+</body>
+</html>

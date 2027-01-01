@@ -19,7 +19,10 @@ test("connecting adds one async hook per event and keeps everything else", () =>
   const settings = JSON.parse(out);
   assert.deepEqual(settings.permissions, { allow: ["Bash(npm test)"] });
   assert.equal(settings.model, "opus");
-  assert.deepEqual(Object.keys(settings.hooks).sort(), ["PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "Stop", "SubagentStop"]);
+  assert.deepEqual(Object.keys(settings.hooks).sort(), ["Interrupt", "Notification", "PermissionRequest", "PostToolBatch", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "Stop", "StopFailure", "SubagentStop", "UserPromptSubmit"]);
+  // One call per batch, not one per edit: no hook on Edit, Write or the MCP tools.
+  assert.deepEqual(settings.hooks.PostToolUse.filter((g) => claude.isOurs(g.hooks[0])).map((g) => g.matcher), ["Bash|PowerShell|Agent"]);
+  assert.equal(settings.hooks.PostToolBatch[0].matcher, undefined, "it takes no matcher");
   assert.equal(settings.hooks.PostToolUse[0].hooks[0].command, "npx prettier --write", "the user's own hook stays first");
   const ours = settings.hooks.PreToolUse[0];
   assert.equal(ours.matcher, "Bash|PowerShell|Agent", "the shell commands, and the subagents");
